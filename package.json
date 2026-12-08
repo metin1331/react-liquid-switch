@@ -1,0 +1,58 @@
+{
+  "name": "react-liquid-switch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An accessible React switch with a Liquid Glass press effect (and a classic variant), built on Radix UI.",
+  "keywords": [
+    "react",
+    "switch",
+    "toggle",
+    "liquid glass",
+    "radix"
+  ],
+  "author": "metin1331",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/metin1331/react-liquid-switch.git"
+  },
+  "homepage": "https://github.com/metin1331/react-liquid-switch#readme",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src",
+    "dist",
+    "README.md",
+    "SWITCH.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json && node -e \"require('fs').copyFileSync('src/styles.css','dist/styles.css')\"",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@radix-ui/react-switch": "^1.4.1"
+  },
+  "peerDependencies": {
+    "react": ">=19",
+    "react-dom": ">=19"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
+    "@testing-library/dom": "^10.4.2",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "jsdom": "^29.1.1",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0",
+    "typescript": "^5",
+    "vitest": "^4.1.12"
+  }
+}

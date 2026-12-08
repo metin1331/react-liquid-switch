@@ -1,0 +1,712 @@
+/*
+ * react-liquid-switch: the stylesheet. Import it once, after your CSS reset or Tailwind:
+ *   @import "react-liquid-switch/styles.css";   (CSS)   or   import "react-liquid-switch/styles.css";   (JS)
+ * Everything is in @layer components, so utilities (Tailwind's or your own, in a later layer) and unlayered CSS
+ * win over it. Dark theme: under a .dark ancestor. Theming: the CSS variables documented in SWITCH.md.
+ */
+
+/* react-liquid-switch styles (<Switch />, src/switch.tsx; documented in SWITCH.md), both variants: everything here under
+   .mm-liquid-switch (sizes, fit, colors, motion, the track) is shared; the liquid variant (data-variant="liquid", the
+   default) adds the glass lens and the track's hole, the classic one (data-variant="classic") draws the thumb as a
+   plain capsule (.mm-switch-knob) instead.
+   Sizes come from props (see SwitchSize in src/switch.tsx) as --liquid-w/-h/-tw/-th/-ratio/-offset/
+   -travel/-radius/-margin-top/-right/-bottom/-left; defaults: a 64 × 28 track and a 1.5:1 thumb filling the height between its margins (2.5px left and top,
+   2px right and bottom), so 35.25 × 23.5. The switch is a size container,
+   so everything inside is laid out from its real box (100cqw/100cqh): a className like "w-20 h-10" resizes it too.
+   That box is the track's: a stroke (the stroke prop) lies outside it, in the switch's padding (--liquid-sw), so
+   it adds twice its width to the switch's outer size and changes nothing inside (track, thumb, margins).
+   Fit: the thumb sits in the box left by its four margins (each defaults to --liquid-pad): the left margin when off,
+   the right margin when on, centered vertically in the track (equal gaps above and below; the top and bottom
+   margins only bound its height: it fits the band between them). It takes at most
+   --liquid-max-thumb of the inner width (so it can still move), and shrinks as a whole (same ratio) when needed.
+   Shape: a capsule with real width and height (a circle when equal), never a stretched circle; effects inside are
+   sized in --u, one "design px" (thumb height / 24) times the current growth, so they keep an even thickness.
+   The track has a soft-edged capsule hole (mask layers) under the thumb. Inside the thumb, a "lens" holds a
+   goo-filtered copy of the track under a white cover that fades while active. The lens grows by resizing (driven by
+   the animated --liquid-s), not a scale transform, so filters and shadows are drawn at screen resolution. */
+@property --liquid-hole-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --liquid-hole-s { syntax: "<number>"; inherits: false; initial-value: 0.8333; }
+@property --liquid-s { syntax: "<number>"; inherits: true; initial-value: 1; }
+@property --liquid-on { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --liquid-color { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --liquid-stretch { syntax: "<number>"; inherits: true; initial-value: 0; }
+@property --liquid-travel-px { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --liquid-req-w { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --liquid-req-h { syntax: "<length>"; inherits: false; initial-value: 0px; }
+
+@layer components {
+  /* The root is a <button>: no UA button look (border, padding, background, font), whatever reset the page uses. */
+  .mm-liquid-switch {
+    box-sizing: border-box;
+    flex-shrink: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    color: inherit;
+    appearance: none;
+    cursor: pointer;
+    touch-action: pan-y;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mm-liquid-switch *,
+  .mm-liquid-switch ::before,
+  .mm-liquid-switch ::after { box-sizing: border-box; }
+  .mm-liquid-switch:disabled { cursor: not-allowed; opacity: 0.5; }
+  .mm-liquid-switch {
+    --liquid-p: 0;
+    /* --liquid-on (0 → 1): where the switch stands between off and on; it moves the effects that depend on which
+       side the track goes on (the lens's end fills, rim and shade). --liquid-color (0 → 1): how much of the on
+       fill the track shows over the off fill. Both follow the state; while dragging, --liquid-on follows the thumb
+       and --liquid-color follows the colorTransitionMode prop (see switch.tsx): the thumb in "drag" mode; in "edge"
+       mode (the default) the end the thumb is at, with the smooth fade (see the dragging rule below). */
+    --liquid-on: 0;
+    --liquid-color: 0;
+    /* Colors. The theme is these public variables, set from CSS (:root, a class, ...) or per switch by the color
+       props (activeTrackFill, ...; see switch.tsx), which write them inline and so win over classes. They are never
+       defined here, only read with their defaults, so an inherited or class value always reaches the switch. The
+       older --liquid-* names in brackets still work, after them.
+         --liquid-accent               the theme's base color: every default below is derived from it
+                                       default oklch(62.3% 0.214 259.815) (blue)
+         --switch-active-track-fill    track when on   (--liquid-on-fill)      default the accent
+         --switch-inactive-track-fill  track when off  (--liquid-off-fill)     default a pale tint of the accent (a deep one in the dark theme)
+         --switch-thumb-fill           thumb at rest   (--liquid-thumb-fill)   default near-white with a trace of the accent
+         --liquid-glass-fill           frosting of the clear glass while pressed   default the highlight at 8%
+         --switch-thumb-box-shadow     the thumb's shadow, any box-shadow value      default none
+         --switch-track-box-shadow     the track's shadow, any box-shadow value      default none
+         --switch-thumb-pressed-box-shadow   the classic thumb's while pressed       default the thumb's
+         --switch-thumb-hover-color    the thumb's color while hovered, any <color>  default none (no hover color)
+         --switch-thumb-hover-duration its fade in and out, a <time>                default 0.2s
+       The fills take any CSS <image> or <color> (a gradient or a solid color); translucency comes with the value
+       (rgb(... / 0.5), a gradient with alpha stops). The glass's lighting (highlights, reflections, shades, shadows)
+       uses two tones of the accent, near-white and deep, at low alpha, so it suits any fill; --liquid-glass-shade sets
+       the shades' strength. The paints below resolve the defaults once; everything else uses them. */
+    --liquid-base: var(--liquid-accent, oklch(62.3% 0.214 259.815));
+    --liquid-hi: oklch(from var(--liquid-base) 99% 0.008 h);
+    --liquid-lo: oklch(from var(--liquid-base) 22% 0.05 h);
+    --liquid-off-default: oklch(from var(--liquid-base) 91% 0.03 h);
+    --liquid-on-paint: var(--switch-active-track-fill, var(--liquid-on-fill, var(--liquid-base)));
+    /* The stroke's colors (strokeColor, activeStrokeColor), cross-faded by --liquid-color like the track's fills. */
+    --liquid-stroke-off: var(--switch-stroke-color, oklch(from var(--liquid-lo) l c h / 0.14));
+    --liquid-stroke-on: var(--switch-active-stroke-color, var(--liquid-stroke-off));
+    --liquid-stroke-paint: color-mix(in oklab, var(--liquid-stroke-off), var(--liquid-stroke-on) calc(var(--liquid-color) * 100%));
+    --liquid-sw: 0px; /* the stroke's width: 0 unless the stroke prop turns it on (data-liquid-stroke, below) */
+    --liquid-bleed: 0px; /* how far the track's box reaches past its clip: 1px with a stroke (below) */
+    --liquid-off-paint: var(--switch-inactive-track-fill, var(--liquid-off-fill, var(--liquid-off-default)));
+    --liquid-thumb-paint: var(--switch-thumb-fill, var(--liquid-thumb-fill, oklch(from var(--liquid-base) 99.5% 0.004 h)));
+    --liquid-scale: 1.65;
+    /* The liquid morph (growing into / out of the glass lens): --liquid-dur is the duration its transitions use.
+       Clicks always use --liquid-morph-dur; only a press and hold (or drag) in the instant/smooth modes grows at
+       the liquidActivationDuration prop (--liquid-activation-dur, default 0.1s: a hold already waited to be told
+       apart from a click, so its morph is quicker than the click's). */
+    --liquid-morph-dur: calc(0.2s / var(--liquid-speed, 1.5));
+    --liquid-dur: var(--liquid-morph-dur);
+    /* Thumb movement, by motion style (data-liquid-motion, set by the component):
+       liquid: reaches the end fast, then bounces back inward off it like liquid hitting a wall (never past it);
+       smooth: a fast ease-in-out with no overshoot, the color fading in step with it; instant: no transition at all (see below). */
+    --liquid-bounce: linear(0, 0.38 4%, 0.68 8%, 0.88 12%, 0.98 16%, 1 18%, 0.93 27%, 1 38%, 0.975 48%, 1 60%, 0.995 70%, 1 80%, 1);
+    --liquid-glide: cubic-bezier(0.4, 0, 0.2, 1);
+    /* Speeds (the smoothSpeed and liquidSpeed props: --liquid-smooth-speed, --liquid-speed; 1.5 by default (the durations here are at 1), the
+       component clamps them to 0.5…2): each divides every duration of its motion by the same factor, so each motion
+       keeps its own proportions (in smooth, the thumb and the color share one duration; in liquid, the color fades
+       over the time the thumb takes to reach the end, before its bounce or settle, at any speed). */
+    --liquid-smooth-dur: calc(0.24s / var(--liquid-smooth-speed, 1.5)); /* the smooth slide, and the "edge" color mode's fade at an end */
+    --liquid-move-ease: var(--liquid-bounce);
+    --liquid-move-dur: calc(0.6s / var(--liquid-speed, 1.5));
+    /* The liquid motion without its bounce (the bounce prop off, its default: data-liquid-bounce="off"): as fast to the end, then
+       a soft ease-out into it, over a shorter time, as there is no bounce to play out. */
+    --liquid-settle-ease: cubic-bezier(0.25, 1, 0.5, 1);
+    --liquid-settle-dur: calc(0.35s / var(--liquid-speed, 1.5));
+    /* The liquid motion's color (and --liquid-on, which the lens's light follows): as quick as the thumb's own way to
+       the end (the bounce reaches it at about 18% of --liquid-move-dur; the settle's ease-out about as fast), so the
+       color arrives with the thumb rather than fading on its own. And how fast a stretch relaxes. */
+    --liquid-fade-dur: calc(0.15s / var(--liquid-speed, 1.5));
+    --liquid-unstretch-dur: calc(0.12s / var(--liquid-speed, 1.5));
+    transition: --liquid-on var(--liquid-fade-dur) ease-out, --liquid-color var(--liquid-fade-dur) ease-out, --liquid-stretch var(--liquid-unstretch-dur) ease-out;
+    /* derived geometry (token lists, resolved inside against this container) */
+    --liquid-pad: var(--liquid-offset, 2.5px); /* left and top; right and bottom default to 2px (below) */
+    /* lens margins: the box the thumb/lens lives in (left = gap when off, right = gap when on; top and bottom bound
+       the band whose height caps the thumb's, which is then centred in the track: equal gaps above and below) */
+    --liquid-mt: var(--liquid-margin-top, var(--liquid-pad));
+    --liquid-mr: var(--liquid-margin-right, var(--liquid-offset, 2px));
+    --liquid-mb: var(--liquid-margin-bottom, var(--liquid-offset, 2px));
+    --liquid-ml: var(--liquid-margin-left, var(--liquid-pad));
+    --liquid-iw: calc(100cqw - var(--liquid-ml) - var(--liquid-mr));
+    --liquid-ih: calc(100cqh - var(--liquid-mt) - var(--liquid-mb));
+    --liquid-r: var(--liquid-ratio, 1.5);
+    --liquid-th-req: var(--liquid-th, var(--liquid-ih));
+    --liquid-tw-req: var(--liquid-tw, calc(var(--liquid-th-req) * var(--liquid-r)));
+    --liquid-dw: min(
+      var(--liquid-tw-req),
+      calc(var(--liquid-iw) * var(--liquid-max-thumb, 0.7)),
+      calc(var(--liquid-ih) * var(--liquid-r))
+    );
+    --liquid-dh: calc(var(--liquid-dw) / var(--liquid-r));
+    --liquid-move: clamp(0px, var(--liquid-travel, 100000px), calc(var(--liquid-iw) - var(--liquid-dw)));
+    --liquid-px: calc(var(--liquid-dh) / 24);
+
+    position: relative;
+    display: inline-flex;
+    /* width/height are the track's; the stroke (--liquid-sw, 0 without one) is padding round it, so the content box,
+       which 100cqw/100cqh measure, stays the track. Positioned parts (the track, the thumb) are placed against the
+       padding box, so they add --liquid-sw where they need the track's own coordinates. */
+    width: calc(var(--liquid-w, 64px) + 2 * var(--liquid-sw));
+    height: calc(var(--liquid-h, 28px) + 2 * var(--liquid-sw));
+    padding: var(--liquid-sw);
+    border-radius: calc(var(--liquid-radius, 9999px) + var(--liquid-sw));
+    container-type: size;
+  }
+  .mm-liquid-switch[data-state="checked"] {
+    --liquid-p: 1;
+    --liquid-on: 1;
+    --liquid-color: 1;
+  }
+  /* Dragging in "edge" color mode: the color changes only when the thumb reaches an end (and then stays until it
+     reaches the other one); that change fades exactly like a smooth click's color (same duration and easing). */
+  .mm-liquid-switch[data-liquid-dragging][data-liquid-color-transition="edge"] {
+    transition: --liquid-on var(--liquid-fade-dur) ease-out, --liquid-color var(--liquid-smooth-dur) var(--liquid-glide), --liquid-stretch var(--liquid-unstretch-dur) ease-out;
+  }
+  /* No bounce: the liquid motion eases out into the end instead (the other motion styles have no bounce anyway). */
+  .mm-liquid-switch[data-liquid-bounce="off"][data-liquid-motion="liquid"] {
+    --liquid-move-ease: var(--liquid-settle-ease);
+    --liquid-move-dur: var(--liquid-settle-dur);
+  }
+  /* Smooth: a plain slide. Only the position (thumb, hole) and the color animate, with one duration and easing so
+     they stay in sync; nothing grows or stretches (that needs data-liquid-active, which a smooth click never sets). */
+  .mm-liquid-switch[data-liquid-motion="smooth"] {
+    --liquid-move-ease: var(--liquid-glide);
+    --liquid-move-dur: var(--liquid-smooth-dur);
+    transition: --liquid-on var(--liquid-move-dur) var(--liquid-move-ease), --liquid-color var(--liquid-move-dur) var(--liquid-move-ease);
+  }
+  /* Track with a hole following the thumb, the thumb's shape: full layer minus a rounded rectangle (four corner
+     circles of radius --liquid-hc, the thumb's radius at the hole's scale, capped at a capsule's; a band across
+     between the top and bottom circles and one down between the left and right ones), each with a 1px ramp so the
+     rim is anti-aliased. With the default capsule radius the corner circles pair up into the two end circles and
+     the across band is empty. --liquid-hole-s is the hole's size relative to the thumb. */
+  .mm-liquid-track {
+    /* The track's box is the switch's padding box (with the stroke round the fills), grown by --liquid-bleed (1px
+       with a stroke, see below), so --liquid-at, where the fills (the track's own size) start in it, is the stroke's
+       width plus the bleed; the hole is placed from there. Both 0 without a stroke. */
+    --liquid-at: calc(var(--liquid-bleed) + var(--liquid-sw));
+    --liquid-hole-x: calc(var(--liquid-at) + var(--liquid-ml) + var(--liquid-dw) / 2 + var(--liquid-p) * var(--liquid-move));
+    --liquid-cy: calc(var(--liquid-at) + 50cqh); /* the hole's vertical centre: the thumb's, the track's middle */
+    --liquid-hole-s: 0.8333;
+    --liquid-hr: calc(var(--liquid-dh) * var(--liquid-hole-s) / 2);
+    --liquid-hw: calc((var(--liquid-dw) - var(--liquid-dh)) * var(--liquid-hole-s) / 2);
+    --liquid-hc: clamp(0px, var(--liquid-thumb-radius, 9999px) * var(--liquid-hole-s), var(--liquid-hr)); /* corner radius */
+    --liquid-hcx: calc(var(--liquid-hw) + var(--liquid-hr) - var(--liquid-hc)); /* corner centres: ± from the middle */
+    --liquid-hcy: calc(var(--liquid-hr) - var(--liquid-hc));
+    position: absolute;
+    inset: calc(-1 * var(--liquid-bleed));
+    /* Rounded by clip-path, not border-radius: Chrome draws a border-radius edge outside the mask, so its
+       anti-aliased rim showed through the hole as a thin line wherever the lens is see-through (liquid state). */
+    clip-path: inset(var(--liquid-bleed) round calc(var(--liquid-radius, 9999px) + var(--liquid-sw)));
+    pointer-events: none;
+    mask-image:
+      linear-gradient(#000 0 0),
+      radial-gradient(circle at calc(var(--liquid-hole-x) - var(--liquid-hcx)) calc(var(--liquid-cy) - var(--liquid-hcy)), #000 var(--liquid-hc), transparent calc(var(--liquid-hc) + 1px)),
+      radial-gradient(circle at calc(var(--liquid-hole-x) + var(--liquid-hcx)) calc(var(--liquid-cy) - var(--liquid-hcy)), #000 var(--liquid-hc), transparent calc(var(--liquid-hc) + 1px)),
+      radial-gradient(circle at calc(var(--liquid-hole-x) - var(--liquid-hcx)) calc(var(--liquid-cy) + var(--liquid-hcy)), #000 var(--liquid-hc), transparent calc(var(--liquid-hc) + 1px)),
+      radial-gradient(circle at calc(var(--liquid-hole-x) + var(--liquid-hcx)) calc(var(--liquid-cy) + var(--liquid-hcy)), #000 var(--liquid-hc), transparent calc(var(--liquid-hc) + 1px)),
+      linear-gradient(transparent calc(var(--liquid-cy) - var(--liquid-hr) - 1px), #000 calc(var(--liquid-cy) - var(--liquid-hr)), #000 calc(var(--liquid-cy) + var(--liquid-hr)), transparent calc(var(--liquid-cy) + var(--liquid-hr) + 1px)),
+      linear-gradient(90deg, transparent calc(var(--liquid-hole-x) - var(--liquid-hw) - var(--liquid-hr) - 1px), #000 calc(var(--liquid-hole-x) - var(--liquid-hw) - var(--liquid-hr)), #000 calc(var(--liquid-hole-x) + var(--liquid-hw) + var(--liquid-hr)), transparent calc(var(--liquid-hole-x) + var(--liquid-hw) + var(--liquid-hr) + 1px));
+    mask-size: 100% 100%, 100% 100%, 100% 100%, 100% 100%, 100% 100%, calc(2 * var(--liquid-hcx)) 100%, 100% calc(2 * var(--liquid-hcy));
+    mask-position: 0 0, 0 0, 0 0, 0 0, 0 0, calc(var(--liquid-hole-x) - var(--liquid-hcx)) 0, 0 calc(var(--liquid-cy) - var(--liquid-hcy));
+    mask-repeat: no-repeat;
+    mask-composite: subtract, add, add, add, add, add, add;
+    transition: --liquid-hole-x var(--liquid-move-dur) var(--liquid-move-ease), --liquid-hole-s var(--liquid-dur) ease-out;
+  }
+  /* The track's fills: the on fill (::before) and the off fill (::after), cross-faded by --liquid-color with the one
+     that has more of the color under, opaque, and the other fading over it, as in the lens's pill. Settled, only
+     one is drawn: a translucent fill shows what is behind the switch through it, never the other fill. */
+  .mm-liquid-track::before,
+  .mm-liquid-track::after {
+    --liquid-on-wins: clamp(0, (var(--liquid-color) - 0.5) * 1000000, 1); /* 1 once the color is past halfway, else 0 */
+    content: "";
+    position: absolute;
+    inset: var(--liquid-sw); /* the track (with a stroke, the paint box: the track's size and the bleed round it) */
+    background: var(--liquid-on-paint);
+    opacity: max(var(--liquid-color), var(--liquid-on-wins));
+    z-index: calc(1 - var(--liquid-on-wins)); /* on top while the off fill wins */
+  }
+  .mm-liquid-track::after {
+    background: var(--liquid-off-paint);
+    opacity: max(1 - var(--liquid-color), 1 - var(--liquid-on-wins));
+    z-index: auto;
+  }
+  /* The stroke (the stroke prop: data-liquid-stroke). It is part of the track, a ring round the track's size: the
+     switch grows by it on every side (its padding, --liquid-sw), and the fills lie inside it in the track's own box
+     (the switch's width × height, with its corners), exactly as without a stroke. So the track and the thumb are the
+     same as without one, and the stroke is the track's: under the thumb it has the track's hole, and seen through
+     the Liquid lens it bends with the track (see .mm-liquid-goo-stroke below).
+     Its paint (.mm-liquid-stroke, under the fills) is a ring, not the whole track, so a translucent fill shows what is
+     behind the switch, not the stroke's color. The ring reaches 0.5px under the fills' edge (--liquid-stroke-under):
+     two anti-aliased edges meeting on the same line would leave a pale seam between them.
+     Its outer edge and the fills' edge are clip-paths, so they are exact and concentric at any position and zoom: a
+     painted box's edge (as border-radius or a background tile gives) is rounded to whole device pixels, so a 2px
+     stroke at 125% (2.5 device px) came out 3 on one side and 2 on the other. So each clip lies 1px (--liquid-bleed)
+     inside the paint it cuts: the track's box reaches 1px past its clip, and each fill is painted 1px past the
+     track's size (the paint box: the track's size grown by the bleed, which the Liquid lens's paint uses too, so a
+     gradient still runs on across the lens's edge). The ring's inner edge is a painted one (the mask's content box,
+     which follows the corners' inner curve), but it lies under the fills, which hide its rounding. */
+  .mm-liquid-switch[data-liquid-stroke] { --liquid-sw: var(--liquid-stroke-width, 2px); --liquid-bleed: 1px; }
+  .mm-liquid-switch[data-liquid-stroke] .mm-liquid-track::before,
+  .mm-liquid-switch[data-liquid-stroke] .mm-liquid-track::after {
+    clip-path: inset(var(--liquid-bleed) round var(--liquid-radius, 9999px));
+  }
+  .mm-liquid-stroke {
+    --liquid-stroke-under: 0.5px;
+    position: absolute;
+    inset: 0;
+    z-index: -1; /* under both fills, in the track's own layer (so it has the track's clip and hole) */
+    padding: calc(var(--liquid-bleed) + var(--liquid-sw) + var(--liquid-stroke-under));
+    border-radius: calc(var(--liquid-radius, 9999px) + var(--liquid-sw) + var(--liquid-bleed));
+    background: var(--liquid-stroke-paint);
+    mask: linear-gradient(#000 0 0), linear-gradient(#000 0 0) content-box;
+    mask-composite: subtract;
+  }
+  .mm-liquid-thumb {
+    --liquid-s: 1;
+    --liquid-travel-px: var(--liquid-move); /* read by the drag code, resolved to px */
+    --liquid-req-w: var(--liquid-tw, 0px); /* read to find the ratio of sizes given in mixed units */
+    --liquid-req-h: var(--liquid-th, 0px);
+    /* A transparent carrier: the lens plus its four margins. It starts at the track's left edge (vertically, the
+       lens is centered in the track) and is what moves. Placed against the padding box: inside any stroke. */
+    position: absolute;
+    top: calc(var(--liquid-sw) + (100cqh - var(--liquid-dh)) / 2 - var(--liquid-mt)); /* so the lens (after its top margin) is centred */
+    left: var(--liquid-sw);
+    display: block;
+    width: calc(var(--liquid-ml) + var(--liquid-dw) + var(--liquid-mr));
+    height: calc(var(--liquid-mt) + var(--liquid-dh) + var(--liquid-mb));
+    pointer-events: none;
+    translate: calc(var(--liquid-p) * var(--liquid-move)) 0;
+    transition: translate var(--liquid-move-dur) var(--liquid-move-ease), --liquid-s var(--liquid-dur) ease-out;
+  }
+  /* The lens: offset from the track by its margins (the thumbMargin* props), thumb-sized at rest. It grows around
+     its centre (× --liquid-scale when active) and stretches along the motion (squashing across it) while dragged. */
+  .mm-liquid-lens {
+    --liquid-k: calc(var(--liquid-stretch, 0) * 0.02);
+    position: absolute;
+    inset: calc(var(--liquid-dh) * (1 - var(--liquid-s) + var(--liquid-k) * 0.6) / 2) calc(var(--liquid-dw) * (1 - var(--liquid-s) - var(--liquid-k)) / 2);
+    margin: var(--liquid-mt) var(--liquid-mr) var(--liquid-mb) var(--liquid-ml);
+    /* The thumb's corner radius, grown with the lens so it keeps the thumb's shape (a capsule by default). No own
+       transition: it follows the animated --liquid-s. */
+    --liquid-lr: calc(var(--liquid-thumb-radius, 9999px) * var(--liquid-s));
+    border-radius: var(--liquid-lr);
+  }
+  .mm-liquid-lens > span {
+    --u: calc(var(--liquid-px) * var(--liquid-s));
+    /* The lens's size (as .mm-liquid-lens sets it) and where it is on the track, but for the thumb's travel
+       (translate, animated): its left and top edges in track coordinates. */
+    --liquid-lw: calc(var(--liquid-dw) * (var(--liquid-s) + var(--liquid-k)));
+    --liquid-lh: calc(var(--liquid-dh) * (var(--liquid-s) - 0.6 * var(--liquid-k)));
+    --liquid-lx: calc(var(--liquid-ml) + var(--liquid-dw) * (1 - var(--liquid-s) - var(--liquid-k)) / 2);
+    --liquid-ly: calc(50cqh - var(--liquid-lh) / 2);
+    position: absolute;
+    inset: 0;
+    border-radius: var(--liquid-lr);
+  }
+  /* The glass, after the iOS Liquid Glass switch while pressed: clear, so the track shows through it as the pill,
+     with clear bands above and below it (lightly frosted, see the wrap) wrapping round its end. On top: a soft shade
+     inside the end where the track goes on (the near end, where the lens bends the light), the rim (::before/
+     ::after) and, for light backgrounds, a faint hairline (the glass's edge; a drop shadow is thumbBoxShadow's, see
+     .mm-liquid-thumb-shadow). Highlights are white and shades black at
+     low alpha, so they suit light and dark backgrounds alike; --liquid-glass-shade (the shades' strength) is
+     higher in the dark theme. Sizes in --u, so everything keeps its proportions at any size. */
+  .mm-liquid-glass {
+    z-index: 2;
+    opacity: 0;
+    transition: opacity var(--liquid-dur) ease-out;
+    box-shadow:
+      inset calc((var(--liquid-on) * 2 - 1) * 3 * var(--u)) 0 calc(3 * var(--u)) calc(-0.5 * var(--u)) oklch(from var(--liquid-lo) l c h / var(--liquid-glass-shade, 0.1)),
+      inset 0 calc(1.1 * var(--u)) calc(1.6 * var(--u)) calc(-0.9 * var(--u)) oklch(from var(--liquid-hi) l c h / 0.2),
+      inset 0 calc(-1 * var(--u)) calc(1.6 * var(--u)) calc(-0.9 * var(--u)) oklch(from var(--liquid-hi) l c h / 0.12),
+      0 0 0 calc(0.25 * var(--u)) oklch(from var(--liquid-lo) l c h / 0.06);
+  }
+  .dark .mm-liquid-switch { --liquid-stroke-off: var(--switch-stroke-color, oklch(from var(--liquid-hi) l c h / 0.16)); --liquid-glass-shade: 0.25; --liquid-glass-sheen: 0.12; --liquid-off-default: oklch(from var(--liquid-base) 34% 0.045 h); }
+  /* The rim, as on iOS. ::before: a thin ring, faintly light, with a dark line at the very edge of each near end
+     (where the track goes on past the lens, its edge darkens it: the left end once the thumb is a quarter of the
+     way across, the right end until it is three quarters across, so mid-drag both). A gradient ring: the padding
+     box minus the content box. ::after: the specular highlight, lit from above: a thin crescent of light along the
+     top arc and a fainter one along the bottom (offset inset shadows, so each is widest midway and thins out round
+     the ends by itself; their negative spread keeps the blur from lighting the ends, which stay dark). Under them, .mm-liquid-tint gives the near ends the track's color; inside (the glass's own
+     inset shadows) a soft glow follows the top and bottom. */
+  .mm-liquid-glass::before,
+  .mm-liquid-tint {
+    padding: calc(0.3 * var(--u));
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask-composite: exclude;
+  }
+  .mm-liquid-glass::before,
+  .mm-liquid-glass::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .mm-liquid-glass::before {
+    background: linear-gradient(
+      90deg,
+      oklch(from var(--liquid-lo) l c h / calc(0.45 * clamp(0, var(--liquid-on) * 4, 1))),
+      oklch(from var(--liquid-hi) l c h / 0.06) 8%,
+      oklch(from var(--liquid-hi) l c h / 0.12) 50%,
+      oklch(from var(--liquid-hi) l c h / 0.06) 92%,
+      oklch(from var(--liquid-lo) l c h / calc(0.45 * clamp(0, (1 - var(--liquid-on)) * 4, 1)))
+    );
+  }
+  .mm-liquid-glass::after {
+    box-shadow:
+      inset 0 calc(0.75 * var(--u)) calc(0.3 * var(--u)) calc(-0.3 * var(--u)) oklch(from var(--liquid-hi) l c h / 0.6),
+      inset 0 calc(-0.6 * var(--u)) calc(0.3 * var(--u)) calc(-0.3 * var(--u)) oklch(from var(--liquid-hi) l c h / 0.4);
+  }
+  /* The rim's near end takes the track's color (the track bent up to the edge); the color fades out soon past the
+     clear bands' ends, so it never reads as a colored outline. The rim ring (mask above) holding the track's color
+     at the near ends (the left one by --liquid-on, the right one by 1 - --liquid-on): the on fill (::before) and the
+     off fill (::after), cross-faded as the track's are (settled, only one is drawn), each laid where the track has
+     it (see the track paint below; settled, as it ignores the thumb's travel while that animates). */
+  .mm-liquid-tint {
+    z-index: 2; /* under the glass, which comes after it */
+    opacity: 0;
+    transition: opacity var(--liquid-dur) ease-out;
+  }
+  .mm-liquid-tint::before,
+  .mm-liquid-tint::after {
+    --liquid-on-wins: clamp(0, (var(--liquid-color) - 0.5) * 1000000, 1);
+    content: "";
+    position: absolute;
+    inset: 0;
+    --liquid-tint-at: calc(-1 * var(--liquid-lx) - var(--liquid-p) * var(--liquid-move) - var(--liquid-bleed, 0px)) calc(-1 * var(--liquid-ly) - var(--liquid-bleed, 0px)) / calc(100cqw + 2 * var(--liquid-bleed, 0px)) calc(100cqh + 2 * var(--liquid-bleed, 0px)) no-repeat;
+    background: var(--liquid-on-paint) var(--liquid-tint-at);
+    opacity: max(var(--liquid-color), var(--liquid-on-wins));
+    z-index: calc(1 - var(--liquid-on-wins));
+    mask: linear-gradient(90deg, rgb(0 0 0 / var(--liquid-on)) 22%, transparent 40% 60%, rgb(0 0 0 / calc(1 - var(--liquid-on))) 78%);
+  }
+  .mm-liquid-tint::after {
+    background: var(--liquid-off-paint) var(--liquid-tint-at);
+    opacity: max(1 - var(--liquid-color), 1 - var(--liquid-on-wins));
+    z-index: auto;
+  }
+  .mm-liquid-wrap {
+    overflow: hidden; /* rounded overflow clip is anti-aliased */
+    /* the frosting where the lens is clear (the background seen through it), a little lighter toward the rim */
+    background: var(--liquid-glass-fill, oklch(from var(--liquid-hi) l c h / 0.08));
+    box-shadow: inset 0 0 calc(3 * var(--u)) oklch(from var(--liquid-hi) l c h / 0.07);
+    filter: blur(calc(3 * var(--liquid-px)));
+    transition: filter var(--liquid-dur) ease-out;
+  }
+  .mm-liquid-goo {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    border-radius: var(--liquid-lr);
+    filter: var(--liquid-goo);
+  }
+  /* The lens's light on the track seen through it (the pill and the end fills alike), as on iOS: a shade along the
+     top of the pill (22.5% down the lens: it is 55% of its height, centred), a shade toward the lens's ends, and a
+     soft sheen in the middle (--liquid-glass-sheen, stronger in the dark theme), so the band reads as curved glass
+     rather than flat paint. Over the whole lens, so the end fills, which reach above the pill, carry the same light
+     as the pill; where the lens is clear the goo filter drops it (its alpha there, at most about 25%, is under the
+     filter's 30% threshold). */
+  .mm-liquid-goo::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background:
+      radial-gradient(ellipse 62% 40% at 50% 55%, oklch(from var(--liquid-hi) l c h / var(--liquid-glass-sheen, 0.08)), oklch(from var(--liquid-hi) l c h / 0)),
+      linear-gradient(90deg, oklch(from var(--liquid-lo) l c h / calc(var(--liquid-glass-shade, 0.1) * 0.5)), oklch(from var(--liquid-lo) l c h / 0) 18% 82%, oklch(from var(--liquid-lo) l c h / calc(var(--liquid-glass-shade, 0.1) * 0.5))),
+      linear-gradient(oklch(from var(--liquid-lo) l c h / calc(var(--liquid-glass-shade, 0.1) * 0.55)) 22.5%, oklch(from var(--liquid-lo) l c h / 0) 40%);
+  }
+  /* The track paint seen through the lens: the pill and the end fills are only shapes; what fills them is the
+     track's own paint (--liquid-on-paint / --liquid-off-paint), laid exactly where the track has it: a box the
+     track's size at the track's origin, moved back by the lens's offset on the track and, against the thumb's travel,
+     by a translate with the thumb's own transition, so it holds still on the track while the thumb moves. Seen
+     through the lens, a solid fill is then exactly the track's color and a gradient goes on across the lens's edge
+     as one surface. Each shape's box is the lens's (the end fills are placed by their masks, and the pill's boxes
+     are not positioned). With a stroke, the track's paint box is grown by --liquid-bleed on every side (see the
+     stroke), and so is this one. */
+  .mm-liquid-ring::before,
+  .mm-liquid-ring::after,
+  .mm-liquid-pill-body::before,
+  .mm-liquid-pill-body::after {
+    content: "";
+    position: absolute;
+    left: calc(-1 * var(--liquid-lx) - var(--liquid-bleed, 0px));
+    top: calc(-1 * var(--liquid-ly) - var(--liquid-bleed, 0px));
+    width: calc(100cqw + 2 * var(--liquid-bleed, 0px));
+    height: calc(100cqh + 2 * var(--liquid-bleed, 0px));
+    translate: calc(var(--liquid-p) * var(--liquid-move) * -1) 0;
+    transition: translate var(--liquid-move-dur) var(--liquid-move-ease);
+  }
+  /* End fills. Where the track goes on past the lens (it shows outside the lens's end there), the iOS lens bends
+     it up to its edge: the track's color fills that end of the lens over its whole height, and the clear bands
+     above and below the track (the dark "windows" on iOS) stop short of it in a rounded tip. One fill per end
+     (-l, and -r: the same shape mirrored, not flipped, so its paint keeps its direction): a strip --liquid-flare-e
+     wide at the lens's end, plus a concave fillet of radius --liquid-flare-r on each side of the pill (which is 55%
+     of the lens's 24u height: its top 5.4u down), so each window ends in a quarter-round tip that meets the rim.
+     Each fill is in only while the track really goes on past that end of the lens (by how far the track reaches
+     beyond the lens's edge, as the lens's on-track position follows --liquid-on), sliding in as it starts to (fully
+     in once the track reaches a fifteenth of the fill's width past the edge): so the fill and the track outside the
+     lens always appear together, and where the lens reaches past the track's end, that end stays clear glass round
+     the pill's own rounded end. The goo filter joins them to the pill. The on and off paints are cross-faded inside one shape
+     (::before and ::after, as in the pill below), cut by its mask once. (Cut each by its own anti-aliased edge, the
+     lower fill would show through the upper one's edge pixels as a thin pale line.)
+     Each fill is a box the lens's size whose mask draws the shape where it is: the strip, the two fillets and the
+     band between them, slid in or out by --liquid-ring-tl / -tr. The same mask layers (--liquid-ring-l-image, ...)
+     cut the pill where the fills are (.mm-liquid-cut, below), so nothing in the lens is drawn twice: with a
+     translucent fill, two layers of it would show darker where they overlap. */
+  .mm-liquid-ring,
+  .mm-liquid-cut {
+    --liquid-flare-e: calc(4 * var(--u));
+    --liquid-flare-r: min(2.6 * var(--u), var(--liquid-lr) * 0.6); /* a squarer lens: squarer window tips */
+    --liquid-flare-w: calc(var(--liquid-flare-e) + var(--liquid-flare-r));
+    --liquid-flare-y: calc(5.4 * var(--u) - var(--liquid-flare-r)); /* the fillets' top, above the pill's edge */
+    /* This shape's own window edge, pulled back by --liquid-in (0 for the track's fill; the stroke's own copy: minus
+       the stroke's width, so it reaches past the fill by it): its windows shrink by it and the stroke shows between
+       the two: the strip widens and each fillet's radius shrinks by it round the same centre, meeting the edge of
+       the stroke's pill, which reaches out by as much. */
+    --liquid-fe: clamp(0px, var(--liquid-flare-e) - var(--liquid-in, 0px), var(--liquid-flare-w));
+    --liquid-fr: calc(var(--liquid-flare-w) - var(--liquid-fe));
+    --liquid-lens-at: calc(var(--liquid-lx) + var(--liquid-on) * var(--liquid-move)); /* the lens's left edge on the track */
+    /* How far each fill is slid out (0: fully in), from how far the track (or its stroke) reaches beyond that end
+       of the lens: the left one leftward, the right one rightward. */
+    --liquid-ring-tl: calc(clamp(0px, (var(--liquid-lens-at) - var(--liquid-in, 0px)) * 15, var(--liquid-flare-w)) - var(--liquid-flare-w));
+    --liquid-ring-tr: calc(var(--liquid-flare-w) - clamp(0px, (100cqw - var(--liquid-lens-at) - var(--liquid-lw) - var(--liquid-in, 0px)) * 15, var(--liquid-flare-w)));
+    /* The shapes as mask layers in the lens's box: the strip (over the fill's whole width, --liquid-flare-w), the
+       top and bottom fillets, the band between them. The right one is the left one mirrored. */
+    --liquid-ring-size: var(--liquid-flare-w) 100%, var(--liquid-fr) var(--liquid-fr), var(--liquid-fr) var(--liquid-fr), var(--liquid-fr) calc(100% - 2 * var(--liquid-flare-y) - 2 * var(--liquid-fr));
+    --liquid-ring-l-image:
+      linear-gradient(90deg, #000 var(--liquid-fe), transparent calc(var(--liquid-fe) + 0.5px)),
+      radial-gradient(circle at 100% 0, transparent var(--liquid-fr), #000 calc(var(--liquid-fr) + 0.5px)),
+      radial-gradient(circle at 100% 100%, transparent var(--liquid-fr), #000 calc(var(--liquid-fr) + 0.5px)),
+      linear-gradient(#000 0 0);
+    --liquid-ring-l-at:
+      left var(--liquid-ring-tl) top 0,
+      left calc(var(--liquid-ring-tl) + var(--liquid-fe)) top var(--liquid-flare-y),
+      left calc(var(--liquid-ring-tl) + var(--liquid-fe)) bottom var(--liquid-flare-y),
+      left calc(var(--liquid-ring-tl) + var(--liquid-fe)) top calc(var(--liquid-flare-y) + var(--liquid-fr));
+    --liquid-ring-r-image:
+      linear-gradient(270deg, #000 var(--liquid-fe), transparent calc(var(--liquid-fe) + 0.5px)),
+      radial-gradient(circle at 0 0, transparent var(--liquid-fr), #000 calc(var(--liquid-fr) + 0.5px)),
+      radial-gradient(circle at 0 100%, transparent var(--liquid-fr), #000 calc(var(--liquid-fr) + 0.5px)),
+      linear-gradient(#000 0 0);
+    --liquid-ring-r-at:
+      right calc(-1 * var(--liquid-ring-tr)) top 0,
+      right calc(var(--liquid-fe) - var(--liquid-ring-tr)) top var(--liquid-flare-y),
+      right calc(var(--liquid-fe) - var(--liquid-ring-tr)) bottom var(--liquid-flare-y),
+      right calc(var(--liquid-fe) - var(--liquid-ring-tr)) top calc(var(--liquid-flare-y) + var(--liquid-fr));
+    position: absolute;
+    inset: 0;
+    mask-repeat: no-repeat;
+  }
+  .mm-liquid-ring { mask-size: var(--liquid-ring-size); }
+  .mm-liquid-ring-l { mask-image: var(--liquid-ring-l-image); mask-position: var(--liquid-ring-l-at); }
+  .mm-liquid-ring-r { mask-image: var(--liquid-ring-r-image); mask-position: var(--liquid-ring-r-at); }
+  /* The pill's wrapper (and the stroke's pill copy's): the whole lens but the two end fills (each as its own copy
+     draws it: the stroke's copy has --liquid-in too). */
+  .mm-liquid-cut {
+    mask-image: linear-gradient(#000 0 0), var(--liquid-ring-l-image), var(--liquid-ring-r-image);
+    mask-size: 100% 100%, var(--liquid-ring-size), var(--liquid-ring-size);
+    mask-position: 0 0, var(--liquid-ring-l-at), var(--liquid-ring-r-at);
+    mask-composite: subtract, add, add, add, add, add, add, add, add;
+  }
+  /* The track as seen through the lens, counter-moving so it stays roughly put: three nested boxes, one per motion,
+     so each keeps its own transition (and lens-relative units, % of the lens or of the track's width seen in it,
+     keep it in step with the growing lens without restarting them). None is positioned or transformed, so the
+     paint inside (above) is laid out against the lens, not against them; the body's clip-path still cuts it. */
+  .mm-liquid-pill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    margin-left: calc(var(--liquid-p) * 50%);
+    transition: margin-left var(--liquid-dur) ease-out;
+  }
+  .mm-liquid-pill-run {
+    display: flex;
+    align-items: center;
+    width: calc(var(--liquid-iw) * var(--liquid-s)); /* the track's width seen through the lens */
+    height: 100%;
+    margin-left: calc(var(--liquid-p) * 50%);
+    transition: margin-left var(--liquid-move-dur) var(--liquid-move-ease);
+  }
+  .mm-liquid-pill-body {
+    flex: none;
+    /* --liquid-pill-h: its height in the lens (55% while active, below). The stroke's copy (--liquid-in: minus the
+       stroke's width) reaches past it by the stroke's width on every side, round the same centre. */
+    width: calc(100% - 2 * var(--liquid-in, 0px));
+    height: calc(var(--liquid-pill-h, 100%) - 2 * var(--liquid-in, 0px));
+    margin-left: calc(var(--liquid-p) * -100% + var(--liquid-in, 0px));
+    /* the track seen through the lens: the track's own corners (its stroke's, round them, for the stroke's copy) */
+    border-radius: max(0px, var(--liquid-radius, 9999px) - var(--liquid-in, 0px));
+    clip-path: inset(0 round max(0px, var(--liquid-radius, 9999px) - var(--liquid-in, 0px)));
+    transition: margin-left var(--liquid-move-dur) var(--liquid-move-ease), height var(--liquid-dur) ease-out;
+  }
+  /* Its paint, and the end fills': the on fill (::before) and the off fill (::after). The clip may cut each layer on
+     its own, so at an edge pixel the lower one would show through the upper one's anti-aliasing: the one that has
+     more of the color (by --liquid-color) is therefore the lower one, opaque, and the other fades over it. Settled,
+     only one is drawn, so no other color tints the edge (or, with a translucent fill, shows through it); mid-fade
+     the shape stays opaque. */
+  .mm-liquid-ring::before,
+  .mm-liquid-ring::after,
+  .mm-liquid-pill-body::before,
+  .mm-liquid-pill-body::after {
+    --liquid-on-wins: clamp(0, (var(--liquid-color) - 0.5) * 1000000, 1); /* 1 once the color is past halfway, else 0 */
+    background: var(--liquid-on-paint);
+    opacity: max(var(--liquid-color), var(--liquid-on-wins));
+    z-index: calc(1 - var(--liquid-on-wins)); /* on top while the off fill wins */
+  }
+  .mm-liquid-ring::after,
+  .mm-liquid-pill-body::after {
+    background: var(--liquid-off-paint);
+    opacity: max(1 - var(--liquid-color), 1 - var(--liquid-on-wins));
+    z-index: auto;
+  }
+  /* The stroke seen through the lens (only rendered with the stroke prop): its own goo layer (.mm-liquid-goo-stroke,
+     under the track's, with its own filter, see switch.tsx), a ring round the track's shape in the lens, so a
+     translucent fill doesn't show it through. It holds the track's shapes (the end fills and the pill) twice, as
+     plain marks for the filter: in black, each reaching out past the track's by the stroke's width (.mm-liquid-sk:
+     --liquid-in, negative), and over them in white, the track's own (.mm-liquid-sk-in). The filter merges both as
+     the track's goo does, takes the white shape (merged a little tighter, so the ring reaches under the fill's soft
+     edge) out of the black one, and paints what is left in the stroke's color, with its own opacity. So the stroke
+     runs along the edge of the track's whole shape in the lens: along the pill's edges, round the fillets up to the
+     rim and round the pill's end where the track ends in the lens, but not along the lens's own rim, which is not
+     the track's edge. The lens's light (::after) is the track's only. */
+  .mm-liquid-goo-stroke::after { content: none; }
+  .mm-liquid-sk { --liquid-in: calc(-1 * var(--liquid-sw, 0px)); --liquid-sk-mark: #000; }
+  .mm-liquid-sk-in { --liquid-in: 0px; --liquid-sk-mark: #fff; }
+  .mm-liquid-ring:is(.mm-liquid-sk, .mm-liquid-sk-in) { background: var(--liquid-sk-mark); }
+  .mm-liquid-ring:is(.mm-liquid-sk, .mm-liquid-sk-in)::before,
+  .mm-liquid-ring:is(.mm-liquid-sk, .mm-liquid-sk-in)::after,
+  :is(.mm-liquid-sk, .mm-liquid-sk-in) .mm-liquid-pill-body::after { content: none; }
+  /* The marks' pill is painted by a layer over the whole lens (its wrapper's box), so the body's clip-path, not
+     the edge of a painted box (rounded to whole device pixels), makes its edge, as for the track's pill. */
+  :is(.mm-liquid-sk, .mm-liquid-sk-in) .mm-liquid-pill-body::before {
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    translate: none;
+    background: var(--liquid-sk-mark);
+    opacity: 1;
+    z-index: auto;
+  }
+  .mm-liquid-stroke-paint { flood-color: var(--liquid-stroke-paint); }
+  .mm-liquid-cover {
+    background: var(--liquid-thumb-paint);
+    transition: opacity var(--liquid-dur) ease-out;
+  }
+  /* The thumb's hover color (thumbHoverColor, thumbHoverDuration: --switch-thumb-hover-color,
+     --switch-thumb-hover-duration). A layer of its own over the thumb's resting paint (the Liquid cover, the classic
+     knob), the paint's shape, that fades in while the pointer is over the switch and out when it leaves: only its
+     opacity is animated (easing fixed, duration from the prop, 0.2s by default), so it goes over any fill (a gradient
+     too) and back exactly, and shares no transition with the thumb's motion, its morph or the track's color. Being
+     inside the cover, it fades out with it when the Liquid thumb turns to glass, and back with it. Without a hover
+     color the layer is transparent: no change. Only on devices that hover (a tap doesn't leave it stuck on). */
+  :is(.mm-liquid-cover, .mm-switch-knob)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--switch-thumb-hover-color, transparent);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--switch-thumb-hover-duration, 0.2s) ease;
+  }
+  @media (hover: hover) {
+    .mm-liquid-switch:hover:not(:disabled) :is(.mm-liquid-cover, .mm-switch-knob)::after { opacity: 1; }
+  }
+  /* The shadows (thumbBoxShadow, trackBoxShadow: --switch-thumb-box-shadow, --switch-track-box-shadow): any CSS
+     box-shadow value, none by default. Each is drawn by a layer of its own, the shape and size of what it shadows,
+     over it, so an inset shadow shows too (on the element itself it would lie under its contents):
+     - the thumb's, over the lens's other layers (so at rest, round the thumb; pressed, round the glass lens, growing
+       with it) and on the classic knob itself (which has no contents); pressed, the knob takes
+       --switch-thumb-pressed-box-shadow if CSS sets one (by default the same shadow);
+     - the track's, over the track and under the thumb: the switch's own box (with a stroke, out to the stroke's
+       outer edge) and corners. It is not cut by the Liquid thumb's hole, so an inset one is also seen through the
+       lens's clear parts at the track's edge. */
+  .mm-liquid-thumb-shadow {
+    z-index: 3;
+    box-shadow: var(--switch-thumb-box-shadow, none);
+  }
+  .mm-liquid-track-shadow {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow: var(--switch-track-box-shadow, none);
+  }
+  /* Classic variant: the same track, thumb box and motion, with no liquid effect: the track has no hole (nothing
+     under the thumb shows through it), and the thumb is a plain capsule filling the lens's resting box (inside its
+     margins, the size and place the liquid thumb has at rest) that never grows, stretches or turns to glass. Pressed
+     (data-liquid-active: held, dragged or just toggled in "liquid" mode) it takes --switch-thumb-pressed-box-shadow
+     if CSS sets one, at --liquid-dur, which is the activation duration while a hold turns it (see below). */
+  .mm-liquid-switch[data-variant="classic"] .mm-liquid-track { mask: none; }
+  .mm-switch-knob {
+    --u: var(--liquid-px);
+    position: absolute;
+    inset: 0;
+    margin: var(--liquid-mt) var(--liquid-mr) var(--liquid-mb) var(--liquid-ml);
+    border-radius: var(--liquid-thumb-radius, 9999px);
+    background: var(--liquid-thumb-paint);
+    box-shadow: var(--switch-thumb-box-shadow, none);
+    transition: box-shadow var(--liquid-dur) ease-out;
+  }
+  .mm-liquid-switch[data-liquid-active] .mm-switch-knob {
+    box-shadow: var(--switch-thumb-pressed-box-shadow, var(--switch-thumb-box-shadow, none));
+  }
+  /* Turned liquid by a press and hold (or a drag) in the instant/smooth modes: grows at the activation duration.
+     The attribute goes when the press ends, so shrinking back and every click morph keep --liquid-morph-dur. */
+  .mm-liquid-switch[data-liquid-holding] { --liquid-dur: var(--liquid-activation-dur, 0.1s); }
+  /* Active: pressed, dragging, or just toggled. */
+  .mm-liquid-switch[data-liquid-active] .mm-liquid-thumb { --liquid-s: var(--liquid-scale); }
+  .mm-liquid-switch[data-liquid-active] .mm-liquid-track { --liquid-hole-s: var(--liquid-scale); }
+  .mm-liquid-switch[data-liquid-active] :is(.mm-liquid-glass, .mm-liquid-tint) { opacity: 1; }
+  .mm-liquid-switch[data-liquid-active] .mm-liquid-cover { opacity: 0; }
+  .mm-liquid-switch[data-liquid-active] .mm-liquid-wrap { filter: blur(0); }
+  /* Seen through the grown lens, the track keeps about its own height: the lens is clear above and below it. */
+  /* Its end inside the lens sits 27% in from the far side, as on iOS: 27% in when off; when on, its right end at
+     73% (this + the run's 50%). */
+  .mm-liquid-switch[data-liquid-active] .mm-liquid-pill { margin-left: calc(27% - var(--liquid-p) * 4%); }
+  .mm-liquid-switch[data-liquid-active] .mm-liquid-pill-body { --liquid-pill-h: 55%; }
+  /* While dragging, the thumb follows the pointer without easing. */
+  .mm-liquid-switch[data-liquid-dragging] .mm-liquid-thumb { transition: --liquid-s var(--liquid-dur) ease-out; }
+  .mm-liquid-switch[data-liquid-dragging] .mm-liquid-pill-run,
+  .mm-liquid-switch[data-liquid-dragging] :is(.mm-liquid-ring, .mm-liquid-pill-body)::before,
+  .mm-liquid-switch[data-liquid-dragging] :is(.mm-liquid-ring, .mm-liquid-pill-body)::after { transition: none; }
+  .mm-liquid-switch[data-liquid-dragging] .mm-liquid-pill-body { transition: height var(--liquid-dur) ease-out; }
+  .mm-liquid-switch[data-liquid-dragging] .mm-liquid-track { transition: --liquid-hole-s var(--liquid-dur) ease-out; }
+  /* Instant motion (a plain click in the default mode): the thumb, the hole and the color snap to the new state. */
+  .mm-liquid-switch[data-liquid-motion="instant"],
+  .mm-liquid-switch[data-liquid-motion="instant"] :is(.mm-liquid-track, .mm-liquid-thumb, .mm-liquid-pill, .mm-liquid-pill-run, .mm-liquid-pill-body),
+  .mm-liquid-switch[data-liquid-motion="instant"] :is(.mm-liquid-ring, .mm-liquid-pill-body)::before,
+  .mm-liquid-switch[data-liquid-motion="instant"] :is(.mm-liquid-ring, .mm-liquid-pill-body)::after { transition: none; }
+  /* A drag's release (data-liquid-release, set by the component for a moment after it): "instant" (releaseLiquidThumb's
+     default) finishes it with no transition at all, whatever the motion style: the thumb (its position and size),
+     the hole, the lens and its parts, the glass, the classic knob's shadow and the color jump to the final state.
+     "smooth" keeps the motion's transitions (the liquid settle). */
+  .mm-liquid-switch[data-liquid-release="instant"],
+  .mm-liquid-switch[data-liquid-release="instant"] :is(.mm-liquid-track, .mm-liquid-thumb, .mm-liquid-lens, .mm-liquid-pill, .mm-liquid-pill-run, .mm-liquid-pill-body, .mm-liquid-glass, .mm-liquid-tint, .mm-liquid-cover, .mm-liquid-wrap, .mm-switch-knob),
+  .mm-liquid-switch[data-liquid-release="instant"] :is(.mm-liquid-ring, .mm-liquid-pill-body)::before,
+  .mm-liquid-switch[data-liquid-release="instant"] :is(.mm-liquid-ring, .mm-liquid-pill-body)::after { transition: none; }
+  /* The color on release (data-liquid-color-release): "fade": an "edge" fade begun at an end carries on (same
+     duration and easing as a smooth click); "instant": the color goes to the state's at once ("edge" released
+     before reaching an end, "drag" released short of the threshold). Only the color's transition differs from the
+     release's; under "instant" release nothing else animates. */
+  .mm-liquid-switch[data-liquid-color-release="fade"] {
+    transition: --liquid-on var(--liquid-fade-dur) ease-out, --liquid-color var(--liquid-smooth-dur) var(--liquid-glide), --liquid-stretch var(--liquid-unstretch-dur) ease-out;
+  }
+  .mm-liquid-switch[data-liquid-color-release="instant"] { transition: --liquid-on var(--liquid-fade-dur) ease-out, --liquid-stretch var(--liquid-unstretch-dur) ease-out; }
+  .mm-liquid-switch[data-liquid-release="instant"][data-liquid-color-release="fade"] { transition: --liquid-color var(--liquid-smooth-dur) var(--liquid-glide); }
+  .mm-liquid-switch[data-liquid-release="instant"][data-liquid-color-release="instant"] { transition: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .mm-liquid-switch { --liquid-scale: 1; --liquid-dur: 0s !important; --liquid-stretch: 0 !important; transition: none !important; }
+    .mm-liquid-switch :is(.mm-liquid-track, .mm-liquid-thumb, .mm-liquid-lens, .mm-liquid-pill, .mm-liquid-pill-run, .mm-liquid-pill-body, .mm-liquid-glass, .mm-liquid-tint, .mm-liquid-cover, .mm-liquid-wrap, .mm-switch-knob),
+    .mm-liquid-switch :is(.mm-liquid-ring, .mm-liquid-pill-body)::before,
+    .mm-liquid-switch :is(.mm-liquid-ring, .mm-liquid-pill-body)::after {
+      transition: none;
+    }
+  }
+}
