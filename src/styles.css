@@ -274,16 +274,19 @@
     --liquid-req-w: var(--liquid-tw, 0px); /* read to find the ratio of sizes given in mixed units */
     --liquid-req-h: var(--liquid-th, 0px);
     /* A transparent carrier: the lens plus its four margins. It starts at the track's left edge (vertically, the
-       lens is centered in the track) and is what moves. Placed against the padding box: inside any stroke. */
+       lens is centered in the track) and is what moves. Placed against the padding box: inside any stroke.
+       It moves by `left`, not `translate`: a translate transition runs on the compositor, ahead of the main thread
+       that repaints the track's hole (a mask), so under load the hole trailed the thumb and showed as a second,
+       smaller thumb. Animated on the main thread, the thumb, its hole and the track seen through the lens are
+       painted from the same frame. */
     position: absolute;
     top: calc(var(--liquid-sw) + (100cqh - var(--liquid-dh)) / 2 - var(--liquid-mt)); /* so the lens (after its top margin) is centred */
-    left: var(--liquid-sw);
+    left: calc(var(--liquid-sw) + var(--liquid-p) * var(--liquid-move));
     display: block;
     width: calc(var(--liquid-ml) + var(--liquid-dw) + var(--liquid-mr));
     height: calc(var(--liquid-mt) + var(--liquid-dh) + var(--liquid-mb));
     pointer-events: none;
-    translate: calc(var(--liquid-p) * var(--liquid-move)) 0;
-    transition: translate var(--liquid-move-dur) var(--liquid-move-ease), --liquid-s var(--liquid-dur) ease-out;
+    transition: left var(--liquid-move-dur) var(--liquid-move-ease), --liquid-s var(--liquid-dur) ease-out;
   }
   /* The lens: offset from the track by its margins (the thumbMargin* props), thumb-sized at rest. It grows around
      its centre (× --liquid-scale when active) and stretches along the motion (squashing across it) while dragged. */
@@ -300,7 +303,7 @@
   .mm-liquid-lens > span {
     --u: calc(var(--liquid-px) * var(--liquid-s));
     /* The lens's size (as .mm-liquid-lens sets it) and where it is on the track, but for the thumb's travel
-       (translate, animated): its left and top edges in track coordinates. */
+       (its animated `left`): its left and top edges in track coordinates. */
     --liquid-lw: calc(var(--liquid-dw) * (var(--liquid-s) + var(--liquid-k)));
     --liquid-lh: calc(var(--liquid-dh) * (var(--liquid-s) - 0.6 * var(--liquid-k)));
     --liquid-lx: calc(var(--liquid-ml) + var(--liquid-dw) * (1 - var(--liquid-s) - var(--liquid-k)) / 2);
@@ -423,7 +426,7 @@
   /* The track paint seen through the lens: the pill and the end fills are only shapes; what fills them is the
      track's own paint (--liquid-on-paint / --liquid-off-paint), laid exactly where the track has it: a box the
      track's size at the track's origin, moved back by the lens's offset on the track and, against the thumb's travel,
-     by a translate with the thumb's own transition, so it holds still on the track while the thumb moves. Seen
+     by its `left`, with the thumb's own transition, so it holds still on the track while the thumb moves. Seen
      through the lens, a solid fill is then exactly the track's color and a gradient goes on across the lens's edge
      as one surface. Each shape's box is the lens's (the end fills are placed by their masks, and the pill's boxes
      are not positioned). With a stroke, the track's paint box is grown by --liquid-bleed on every side (see the
@@ -434,12 +437,11 @@
   .mm-liquid-pill-body::after {
     content: "";
     position: absolute;
-    left: calc(-1 * var(--liquid-lx) - var(--liquid-bleed, 0px));
+    left: calc(-1 * var(--liquid-lx) - var(--liquid-bleed, 0px) - var(--liquid-p) * var(--liquid-move));
     top: calc(-1 * var(--liquid-ly) - var(--liquid-bleed, 0px));
     width: calc(100cqw + 2 * var(--liquid-bleed, 0px));
     height: calc(100cqh + 2 * var(--liquid-bleed, 0px));
-    translate: calc(var(--liquid-p) * var(--liquid-move) * -1) 0;
-    transition: translate var(--liquid-move-dur) var(--liquid-move-ease);
+    transition: left var(--liquid-move-dur) var(--liquid-move-ease);
   }
   /* End fills. Where the track goes on past the lens (it shows outside the lens's end there), the iOS lens bends
      it up to its edge: the track's color fills that end of the lens over its whole height, and the clear bands
@@ -588,7 +590,6 @@
     top: 0;
     width: 100%;
     height: 100%;
-    translate: none;
     background: var(--liquid-sk-mark);
     opacity: 1;
     z-index: auto;

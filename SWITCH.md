@@ -1092,6 +1092,11 @@ Switch (one function)
   (`.mm-liquid-sk`) and white marks as they are (`.mm-liquid-sk-in`); its filter merges each, takes the white out of
   the black and floods the rest with `--liquid-stroke-paint`). Each reaches just under the fills' edge, so no pale
   seam shows between them, and no further.
+- **The thumb moves by `left`, never `translate`**: a `translate` transition runs on the compositor, ahead of the
+  main thread that repaints the track's hole (a mask) and the lens's track copy. Under load (a busy page re-rendering
+  on the toggle) the hole then trailed the thumb and showed as a second, smaller thumb, most visibly in `"smooth"`.
+  Animating the thumb's `left` (and the lens's track copy's, which counter-moves) keeps everything that follows the
+  thumb on the main thread, painted from the same frame. Keep it that way.
 - **Classic-specific**: `.mm-switch-knob` and its pressed shadow (`--switch-thumb-pressed-box-shadow`). `data-variant="classic"` turns off the track hole.
 
 The two variants stay identical because the Classic knob is laid out in **exactly** the box the Liquid lens has at
