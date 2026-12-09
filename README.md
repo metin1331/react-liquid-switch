@@ -1,8 +1,8 @@
 # react-liquid-switch
 
 An accessible React switch with a **Liquid Glass** press effect, plus a **Classic** variant that shares the same API.
-Built on [Radix UI's Switch](https://www.radix-ui.com/primitives/docs/components/switch): keyboard and screen-reader
-accessible, and a regular form field.
+A native `<button role="switch">`, keyboard and screen-reader accessible, and a regular form field (a hidden
+checkbox submits `name=value`). No dependencies besides React 19.
 
 The full documentation (every prop, theming, interaction modes, examples and architecture) is in
 [SWITCH.md](./SWITCH.md).

@@ -25,8 +25,10 @@ Glass effect.
 
 ## 1. Introduction
 
-`Switch` is a toggle built on [Radix UI's Switch](https://www.radix-ui.com/primitives/docs/components/switch). It renders
-a `<button role="switch">`, so it is keyboard- and screen-reader-accessible, and it works as a form field.
+`Switch` is a toggle with no dependencies besides React. It renders a native `<button role="switch">`, so it is
+keyboard- and screen-reader-accessible, and inside a form it adds a hidden checkbox, so it works as a form field.
+(Versions before 0.2 were built on Radix UI's Switch; the native core keeps its behavior. See
+[Native core](#native-core-no-radix).)
 
 ### The two variants
 
@@ -48,7 +50,7 @@ turns to glass. Everything else, including how it moves, is the same.
 
 ### Requirements
 
-- **React 19** (peer dependency). **`@radix-ui/react-switch`** comes with the package.
+- **React 19** (peer dependency). Nothing else: the package has no runtime dependencies.
 - **The stylesheet**, `react-liquid-switch/styles.css`, imported once. All layout, colors and motion are CSS; the
   component only sets CSS variables and data attributes. It needs no CSS framework: it resets the root `<button>`
   itself.
@@ -57,7 +59,7 @@ turns to glass. Everything else, including how it moves, is the same.
 
 ### Install
 
-The package (`react-liquid-switch`, version 0.1.0) is not published to the npm registry yet (its `package.json` is
+The package (`react-liquid-switch`, version 0.2.0) is not published to the npm registry yet (its `package.json` is
 `"private": true`). Install it from a local copy of the package folder, or use it as an npm workspace package:
 
 ```bash
@@ -65,8 +67,8 @@ npm install ../path/to/react-liquid-switch
 ```
 
 npm links a local folder by default; add `--install-links` to install a packed copy instead, so its dependencies
-resolve from your project. Its one dependency, `@radix-ui/react-switch`, is installed with it; `react` and
-`react-dom` (19 or later) are peer dependencies your app provides.
+resolve from your project. It has no dependencies of its own; `react` and `react-dom` (19 or later) are peer
+dependencies your app provides.
 
 The package's `exports` point at its **TypeScript source** (`src/index.ts`) and its stylesheet
 (`react-liquid-switch/styles.css`), so your bundler compiles it with your app. Vite does this as is. A Next.js app
@@ -143,7 +145,11 @@ moves when `checked` changes.
 </form>
 ```
 
-The Radix props `name`, `value`, `required` and `disabled` work as usual.
+`name`, `value` (default `"on"`), `required`, `disabled` and `form` work as on a checkbox: a checked switch submits
+`name=value`, an unchecked one submits nothing, `required` blocks submitting until it is on, `form="id"` joins a form
+it is not inside, and a form reset puts it back to its first state. Each change fires `input` and `change` on the
+hidden checkbox (bubbling), and React's `onChange` on an ancestor such as `<form onChange>`. See
+[Native core](#native-core-no-radix).
 
 ---
 
@@ -216,16 +222,20 @@ over your stylesheets; only the switch's own `style` prop, merged after the prop
 | `dragSoundEnabled` | `boolean` | `false` | both | Sound while the thumb is **dragged**, independent of `soundEnabled`: "glass tinks", tiny glass tinks made of the toggle's own tone as the thumb crosses each of 8 steps along the track, rising in pitch toward the on end, louder the faster it moves, silent when it barely moves or stops. Uses `soundVolume`. `false`: no audio at all. See [Sound](#sound). |
 | `soundStyle` | `"glass" \| "click" \| "soft"` | `"glass"` | both | The character of both sounds. `"glass"`: the gliding toggle tone and glass tinks as drag detents. `"click"`: a tiny, dry mechanical click (a ~4ms burst around 1.8kHz) instead: one per toggle, 2kHz to ON and 1.6kHz to OFF, and one at each drag detent. `"soft"`: a soft, round app-button tap (a pure sine that pops in with a quick pitch drop and fades over ~100ms): one per toggle, 655Hz to ON and 557Hz to OFF, and a ~30ms miniature of it at each drag detent. Every style keeps the drag sound's steps, speed-to-loudness and one-per-move rule. No effect without `soundEnabled` or `dragSoundEnabled`. See [Sound style](#sound-style-soundstyle). |
 
-### Standard props (from Radix `Switch.Root`)
+### Standard props (the native switch core)
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
 | `checked` | `boolean` | n/a | Controlled state. |
 | `defaultChecked` | `boolean` | `false` | Initial state when uncontrolled. |
-| `onCheckedChange` | `(checked: boolean) => void` | n/a | Called whenever the user toggles it. |
+| `onCheckedChange` | `(checked: boolean) => void` | n/a | Called with the new state whenever it toggles (or a form reset changes it). Controlled: synchronously in the click, before any render; uncontrolled: once the change is committed. Never for the value it already has. |
 | `disabled` | `boolean` | `false` | Not interactive; drawn at 50% opacity. |
-| `required`, `name`, `value` | n/a | n/a | Form-field behavior. |
-| `id`, `className`, `style`, `aria-*`, event handlers | n/a | n/a | Passed to the `<button>`. Your pointer and click handlers run first; call `e.preventDefault()` in `onClick` to cancel a toggle. |
+| `required`, `name`, `value`, `form` | `boolean`, `string`, `string`, `string` | `value`: `"on"` | Form-field behavior, through the hidden checkbox (see [Native core](#native-core-no-radix)). `value` is also set on the `<button>`. |
+| `ref` | `Ref<HTMLButtonElement>` | n/a | The `<button>` (React 19: a plain prop). |
+| `id`, `className`, `style`, `aria-*`, event handlers, any other `<button>` attribute | n/a | n/a | Passed to the `<button>`. Your pointer and click handlers run first; call `e.preventDefault()` in `onClick` to cancel a toggle. |
+
+**Removed in 0.2:** `asChild`, which came from Radix (render the switch as your own element). The native core always
+renders a `<button>`; wrap the switch instead. Nothing else in the API changed.
 
 `style` is merged after the color and size variables, so `style={{ "--switch-thumb-fill": "red" }}` beats `thumbFill`.
 
@@ -240,8 +250,8 @@ over your stylesheets; only the switch's own `style` prop, merged after the prop
 | Attribute | Values | Meaning |
 | --- | --- | --- |
 | `data-variant` | `liquid` / `classic` | The variant. |
-| `data-state` | `checked` / `unchecked` | Radix state. |
-| `data-disabled` | present when disabled | Radix. |
+| `data-state` | `checked` / `unchecked` | The state (also on the thumb). |
+| `data-disabled` | present when disabled | Disabled (also on the thumb). |
 | `data-liquid-interaction` | the `interactionMode` | The configured mode. |
 | `data-liquid-color-transition` | `edge` / `drag` | The configured `colorTransitionMode`. |
 | `data-liquid-release-liquid-thumb` | `instant` / `smooth` | The configured `releaseLiquidThumb`. |
@@ -735,7 +745,7 @@ Two independent layers, both off by default: `soundEnabled` (a sound for each st
 
 **When it plays.** Once per state change, at the moment it is committed: a click, tap or key press, a released
 press and hold, and a drag released past `dragThreshold` (when its click toggles). All of them go through one place,
-the toggle itself (Radix's `onCheckedChange`), where the sound is played, so an interaction can never sound twice.
+the toggle itself (the core's `onCheckedChange`), where the sound is played, so an interaction can never sound twice.
 No sound while dragging, for a drag that comes back or stops short of the threshold, a cancelled press, a release
 away from the switch, or a disabled switch. Controlled (`checked`): the toggle only asks the parent; the sound plays
 when the `checked` prop takes the asked value (in the next render), and not at all if the parent keeps the state.
@@ -1028,10 +1038,11 @@ const brandSwitch = {
 | File | Role |
 | --- | --- |
 | `src/switch.tsx` | The component: props, CSS-variable mapping, interaction state machine, DOM for both variants. |
+| `src/switch-root.tsx` | The native core: the `<button role="switch">`, its state, the thumb's state attributes and the hidden form checkbox. See [Native core](#native-core-no-radix). |
 | `src/sound.ts` | The optional sounds (`soundEnabled`, `dragSoundEnabled`, every `soundStyle`): Web Audio synthesis, the shared context and its lifetime. |
 | `src/index.ts` | The package entry: everything `switch.tsx` exports. |
 | `src/styles.css` (`.mm-liquid-*`, `.mm-switch-knob`) | All layout, colors and motion, in `@layer components`. |
-| `src/switch.test.tsx` | Behavior tests (Vitest and Testing Library), run for **both** variants. |
+| `src/switch.test.tsx` | Behavior tests (Vitest and Testing Library), run for **both** variants, the native core's included (forms, keyboard, refs, events). |
 | `SWITCH.md` | This document. `README.md` is the short version. |
 | `package.json`, `tsconfig.build.json` | Package manifest and the `dist/` build. |
 
@@ -1044,12 +1055,12 @@ Switch (one function)
 ├─ props → CSS variables (sizes, colors, timing)     ← shared
 ├─ interaction state machine (press, hold, drag,      ← shared
 │  bubble, settle) → data-liquid-* attributes
-└─ <Radix.Root class="mm-liquid-switch" data-variant>
+└─ <SwitchRoot class="mm-liquid-switch" data-variant>  (a <button role="switch">)
    ├─ .mm-liquid-track     track + on/off fills        ← shared (Liquid adds a hole that follows the thumb;
    │  └─ .mm-liquid-stroke  with a stroke: a ring round the fills, in the
    │                       switch's padding, outside width × height)
    ├─ .mm-liquid-track-shadow  trackBoxShadow (over the track, under the thumb)   ← shared
-   └─ <Radix.Thumb class="mm-liquid-thumb">            ← shared: size, fit, centering, travel, motion
+   └─ <SwitchThumb class="mm-liquid-thumb">            ← shared: size, fit, centering, travel, motion
       ├─ variant="liquid":  .mm-liquid-lens (glass, goo-filtered track, cover (::after: the hover color),
       │                    .mm-liquid-thumb-shadow on top)
       │                    + SVG goo filter
@@ -1085,6 +1096,34 @@ Switch (one function)
 
 The two variants stay identical because the Classic knob is laid out in **exactly** the box the Liquid lens has at
 rest: the thumb carrier's box minus its margins.
+
+### Native core (no Radix)
+
+`src/switch-root.tsx` is the switch's accessible core. Until 0.2 the Switch used Radix UI's Switch
+(`@radix-ui/react-switch`) for it; the native core does the same job with the same behavior and no dependencies.
+`Switch` renders `SwitchRoot` and `SwitchThumb` from it and adds everything else (looks, motion, sound) on top.
+
+- **Root.** `<button type="button" role="switch">` with `aria-checked`, `aria-required`, `data-state` and
+  `data-disabled`, plus every prop it does not use itself. Space and Enter toggle it because it is a real button;
+  `disabled` makes it unfocusable and unclickable.
+- **State.** Controlled (`checked`) or uncontrolled (`defaultChecked`), with Radix's timing, which the sound relies
+  on: controlled, `onCheckedChange` runs synchronously in the click and the state follows only the prop;
+  uncontrolled, the state changes and `onCheckedChange` runs once it is committed. The sound is played from there
+  ([Sound](#sound)), so it stays one sound per change.
+- **Click.** Your `onClick` runs first (the Switch's own handler, then the toggle). `e.preventDefault()` cancels the
+  toggle; `e.stopPropagation()` also keeps the hidden checkbox's click from bubbling.
+- **Thumb.** A `<span>` with the same `data-state` and `data-disabled`.
+- **Form field.** When the switch is inside a `<form>` (or has `form="id"`), a hidden checkbox follows the button:
+  absolutely positioned over it, invisible, `aria-hidden`, `tabIndex={-1}`, no pointer events, with `name`, `value`,
+  `required`, `disabled` and `form`. It is rendered before hydration too, so server HTML submits without JavaScript.
+  On every change its `checked` is set through the native setter (so React sees a real change) and it fires `click`
+  (React's `onChange`/`onClick` on ancestors, as with Radix), then `input` and `change` (native listeners and form
+  libraries). A user click's `click` bubbles in place of the button's (the button's is stopped, so ancestors see one
+  click per toggle); a change the parent makes, or a reset, keeps its `click` from React ancestors. A form reset
+  restores the state the switch was mounted with: uncontrolled it changes, controlled it asks the parent.
+- **Differences from Radix.** `asChild` is gone (the root is always a `<button>`). The hidden checkbox now also fires
+  `input` and `change` (Radix fired only `click`). Without `ResizeObserver` (old browsers, jsdom) the checkbox is
+  left unsized instead of throwing (it is invisible either way).
 
 ### Extending without breaking the unified API
 

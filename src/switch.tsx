@@ -1,6 +1,5 @@
 "use client";
 
-import * as SwitchPrimitive from "@radix-ui/react-switch";
 import * as React from "react";
 import {
   type SoundStyle,
@@ -12,8 +11,9 @@ import {
   toVolume,
   warmSound,
 } from "./sound";
+import { SwitchRoot, type SwitchRootProps, SwitchThumb } from "./switch-root";
 
-type RootProps = React.ComponentProps<typeof SwitchPrimitive.Root>;
+type RootProps = SwitchRootProps;
 
 /** A CSS length: a number is taken as px; a string is used as written ("2.5rem", "calc(...)", "var(--x)"). */
 export type SwitchLength = number | string;
@@ -739,7 +739,7 @@ export function Switch({
   const motion: SwitchInteractionMode = active || settling ? "liquid" : interactionMode;
 
   return (
-    <SwitchPrimitive.Root
+    <SwitchRoot
       {...props}
       disabled={disabled}
       data-variant={variant}
@@ -930,7 +930,7 @@ export function Switch({
       </span>
       {/* trackBoxShadow, over the track and under the thumb (see .mm-liquid-track-shadow). */}
       <span aria-hidden className="mm-liquid-track-shadow" />
-      <SwitchPrimitive.Thumb ref={thumbRef} className="mm-liquid-thumb">
+      <SwitchThumb ref={thumbRef} className="mm-liquid-thumb">
         {liquidLook ? (
           <span className="mm-liquid-lens">
             <span className="mm-liquid-tint" />
@@ -980,7 +980,7 @@ export function Switch({
         ) : (
           <span className="mm-switch-knob" />
         )}
-      </SwitchPrimitive.Thumb>
+      </SwitchThumb>
       {liquidLook && (
         <svg aria-hidden focusable="false" width="0" height="0" style={{ position: "absolute" }}>
           <defs>
@@ -1046,6 +1046,6 @@ export function Switch({
           </defs>
         </svg>
       )}
-    </SwitchPrimitive.Root>
+    </SwitchRoot>
   );
 }

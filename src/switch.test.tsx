@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** The Switch keeps its Radix behavior and its whole API in both variants, liquid (the default) and classic. */
+/** The Switch keeps its accessible behavior (a native button role="switch", see switch-root.tsx) and its whole API in both variants, liquid (the default) and classic. */
 import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
@@ -2496,6 +2496,342 @@ describe.each(VARIANTS)("Drag sound (variant=%s)", (variant) => {
       steady(def, 0, 54, 6.75, 1000);
       expect(ctx().clicks).toEqual([]);
       expect(ctx().detents.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+/** The native core (src/switch-root.tsx) that replaced Radix UI's Switch: same behavior, through the public API. */
+describe.each(VARIANTS)("Native core (variant=%s)", (variant) => {
+  const box = (form: HTMLFormElement) => form.querySelector<HTMLInputElement>('input[type="checkbox"]');
+  const entries = (form: HTMLFormElement) => [...new FormData(form).entries()];
+
+  it("renders a <button type=button role=switch> with aria-checked, aria-required, data-state and data-disabled", () => {
+    const { rerender } = render(<Switch variant={variant} aria-label="a" />);
+    const sw = screen.getByRole("switch", { name: "a" });
+    const thumb = sw.querySelector(".mm-liquid-thumb")!;
+    expect(sw.tagName).toBe("BUTTON");
+    expect(sw.getAttribute("type")).toBe("button");
+    expect(sw.getAttribute("aria-checked")).toBe("false");
+    expect(sw.hasAttribute("aria-required")).toBe(false);
+    expect(sw.getAttribute("value")).toBe("on");
+    expect([sw.getAttribute("data-state"), thumb.getAttribute("data-state")]).toEqual(["unchecked", "unchecked"]);
+    expect(thumb.tagName).toBe("SPAN");
+    expect(sw.hasAttribute("data-disabled") || thumb.hasAttribute("data-disabled")).toBe(false);
+    rerender(<Switch variant={variant} aria-label="a" checked required disabled />);
+    expect(sw.getAttribute("aria-checked")).toBe("true");
+    expect(sw.getAttribute("aria-required")).toBe("true");
+    expect([sw.getAttribute("data-state"), thumb.getAttribute("data-state")]).toEqual(["checked", "checked"]);
+    expect([sw.getAttribute("data-disabled"), thumb.getAttribute("data-disabled")]).toEqual(["", ""]);
+    expect((sw as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("uncontrolled: starts at defaultChecked and reports each change once it is committed", () => {
+    const seen: [boolean, string | null][] = [];
+    render(
+      <Switch
+        variant={variant}
+        defaultChecked
+        aria-label="u"
+        onCheckedChange={(v) => seen.push([v, screen.getByRole("switch", { name: "u" }).getAttribute("data-state")])}
+      />,
+    );
+    const sw = screen.getByRole("switch", { name: "u" });
+    expect(sw.getAttribute("data-state")).toBe("checked");
+    fireEvent.click(sw);
+    fireEvent.click(sw);
+    // Called after the change rendered, as Radix's uncontrolled state did.
+    expect(seen).toEqual([
+      [false, "unchecked"],
+      [true, "checked"],
+    ]);
+  });
+
+  it("controlled: asks synchronously in the click, follows only the checked prop, never re-reports it", () => {
+    const seen: [boolean, string | null][] = [];
+    const ask = (v: boolean) => seen.push([v, screen.getByRole("switch", { name: "c" }).getAttribute("data-state")]);
+    const { rerender } = render(<Switch variant={variant} checked={false} onCheckedChange={ask} aria-label="c" />);
+    const sw = screen.getByRole("switch", { name: "c" });
+    fireEvent.click(sw);
+    expect(seen).toEqual([[true, "unchecked"]]); // asked before any render: the parent decides
+    expect(sw.getAttribute("data-state")).toBe("unchecked");
+    rerender(<Switch variant={variant} checked onCheckedChange={ask} aria-label="c" />);
+    expect(sw.getAttribute("data-state")).toBe("checked");
+    expect(seen).toHaveLength(1); // a prop change is not a toggle
+    fireEvent.click(sw);
+    expect(seen.at(-1)).toEqual([false, "checked"]);
+  });
+
+  it("an onClick that calls preventDefault() stops the toggle; one that does not lets it happen", () => {
+    const onCheckedChange = vi.fn();
+    const { rerender } = render(
+      <Switch variant={variant} aria-label="p" onCheckedChange={onCheckedChange} onClick={(e) => e.preventDefault()} />,
+    );
+    const sw = screen.getByRole("switch", { name: "p" });
+    fireEvent.click(sw);
+    expect(sw.getAttribute("data-state")).toBe("unchecked");
+    expect(onCheckedChange).not.toHaveBeenCalled();
+    const onClick = vi.fn();
+    rerender(<Switch variant={variant} aria-label="p" onCheckedChange={onCheckedChange} onClick={onClick} />);
+    fireEvent.click(sw);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(onCheckedChange).toHaveBeenCalledWith(true);
+  });
+
+  it("keyboard: focusable with Tab, toggled by Space and Enter", async () => {
+    const user = userEvent.setup();
+    const onCheckedChange = vi.fn();
+    render(<Switch variant={variant} aria-label="k" onCheckedChange={onCheckedChange} />);
+    const sw = screen.getByRole("switch", { name: "k" });
+    await user.tab();
+    expect(document.activeElement).toBe(sw);
+    await user.keyboard(" ");
+    expect(sw.getAttribute("data-state")).toBe("checked");
+    await user.keyboard("{Enter}");
+    expect(sw.getAttribute("data-state")).toBe("unchecked");
+    expect(onCheckedChange.mock.calls).toEqual([[true], [false]]);
+  });
+
+  it("disabled: not focusable, and neither clicks nor keys toggle it", async () => {
+    const user = userEvent.setup();
+    const onCheckedChange = vi.fn();
+    render(<Switch variant={variant} disabled aria-label="d" onCheckedChange={onCheckedChange} />);
+    const sw = screen.getByRole("switch", { name: "d" });
+    await user.tab();
+    expect(document.activeElement).not.toBe(sw);
+    await user.click(sw);
+    fireEvent.click(sw);
+    sw.focus();
+    await user.keyboard(" {Enter}");
+    expect(sw.getAttribute("data-state")).toBe("unchecked");
+    expect(onCheckedChange).not.toHaveBeenCalled();
+  });
+
+  it("forwards ref (object and callback) to the <button>, and clears a callback ref on unmount", () => {
+    const objectRef = React.createRef<HTMLButtonElement>();
+    const calls: (HTMLButtonElement | null)[] = [];
+    const { unmount } = render(
+      <>
+        <Switch variant={variant} ref={objectRef} aria-label="o" />
+        <Switch variant={variant} ref={(el) => void calls.push(el)} aria-label="f" />
+      </>,
+    );
+    expect(objectRef.current).toBe(screen.getByRole("switch", { name: "o" }));
+    expect(calls).toEqual([screen.getByRole("switch", { name: "f" })]);
+    unmount();
+    expect(objectRef.current).toBeNull();
+    expect(calls.at(-1)).toBeNull();
+  });
+
+  it("outside a form: no hidden checkbox", () => {
+    const { container } = render(<Switch variant={variant} name="n" aria-label="x" />);
+    expect(container.querySelector("input")).toBeNull();
+  });
+
+  it("in a form: a hidden checkbox with name, value, required, disabled and form, out of the tab order and a11y tree", () => {
+    render(
+      <form aria-label="f">
+        <Switch variant={variant} name="alerts" value="yes" required disabled aria-label="x" />
+      </form>,
+    );
+    const input = box(screen.getByRole("form", { name: "f" }))!;
+    const sw = screen.getByRole("switch", { name: "x" });
+    expect(input).not.toBeNull();
+    expect(sw.nextElementSibling).toBe(input); // right after the button, as with Radix
+    expect([input.name, input.value, input.required, input.disabled]).toEqual(["alerts", "yes", true, true]);
+    expect(input.getAttribute("aria-hidden")).toBe("true");
+    expect(input.tabIndex).toBe(-1);
+    expect([input.style.position, input.style.opacity, input.style.pointerEvents]).toEqual(["absolute", "0", "none"]);
+    expect(sw.hasAttribute("name")).toBe(false); // the button itself never submits
+  });
+
+  it("submits like a checkbox: name=value when on (default value 'on'), nothing when off", () => {
+    render(
+      <form aria-label="f">
+        <Switch variant={variant} name="a" aria-label="a" />
+        <Switch variant={variant} name="b" value="1" defaultChecked aria-label="b" />
+      </form>,
+    );
+    const form = screen.getByRole("form", { name: "f" }) as HTMLFormElement;
+    expect(entries(form)).toEqual([["b", "1"]]);
+    fireEvent.click(screen.getByRole("switch", { name: "a" }));
+    fireEvent.click(screen.getByRole("switch", { name: "b" }));
+    expect(entries(form)).toEqual([["a", "on"]]);
+  });
+
+  it("required: the form is invalid until the switch is on", () => {
+    render(
+      <form aria-label="f">
+        <Switch variant={variant} name="terms" required aria-label="t" />
+      </form>,
+    );
+    const form = screen.getByRole("form", { name: "f" }) as HTMLFormElement;
+    expect(form.checkValidity()).toBe(false);
+    fireEvent.click(screen.getByRole("switch", { name: "t" }));
+    expect(form.checkValidity()).toBe(true);
+  });
+
+  it("form='id' joins a form it is not inside", () => {
+    render(
+      <>
+        <form id="outside" aria-label="f" />
+        <Switch variant={variant} form="outside" name="n" defaultChecked aria-label="x" />
+      </>,
+    );
+    const form = screen.getByRole("form", { name: "f" }) as HTMLFormElement;
+    expect(entries(form)).toEqual([["n", "on"]]);
+  });
+
+  it("form reset restores the mounted state (uncontrolled), reporting the change", () => {
+    const onCheckedChange = vi.fn();
+    render(
+      <form aria-label="f">
+        <Switch variant={variant} name="n" defaultChecked aria-label="x" onCheckedChange={onCheckedChange} />
+      </form>,
+    );
+    const form = screen.getByRole("form", { name: "f" }) as HTMLFormElement;
+    const sw = screen.getByRole("switch", { name: "x" });
+    fireEvent.click(sw);
+    expect(entries(form)).toEqual([]);
+    fireEvent.reset(form);
+    expect(sw.getAttribute("data-state")).toBe("checked");
+    expect(box(form)!.checked).toBe(true);
+    expect(entries(form)).toEqual([["n", "on"]]);
+    expect(onCheckedChange.mock.calls).toEqual([[false], [true]]);
+  });
+
+  it("form reset asks a controlled parent for the mounted state", () => {
+    function Controlled() {
+      const [on, setOn] = React.useState(false);
+      return (
+        <form aria-label="f">
+          <Switch variant={variant} name="n" checked={on} onCheckedChange={setOn} aria-label="x" />
+        </form>
+      );
+    }
+    render(<Controlled />);
+    const form = screen.getByRole("form", { name: "f" }) as HTMLFormElement;
+    fireEvent.click(screen.getByRole("switch", { name: "x" }));
+    expect(entries(form)).toEqual([["n", "on"]]);
+    fireEvent.reset(form);
+    expect(screen.getByRole("switch", { name: "x" }).getAttribute("data-state")).toBe("unchecked");
+    expect(entries(form)).toEqual([]);
+  });
+
+  it("each toggle fires one click, input and change on the checkbox, and React's onChange on the form once", () => {
+    const reactChange = vi.fn();
+    const reactClick = vi.fn();
+    render(
+      <form aria-label="f" onChange={(e) => reactChange((e.target as EventTarget as HTMLInputElement).checked)} onClick={reactClick}>
+        <Switch variant={variant} name="n" aria-label="x" />
+      </form>,
+    );
+    const form = screen.getByRole("form", { name: "f" }) as HTMLFormElement;
+    const native: string[] = [];
+    for (const type of ["input", "change"]) form.addEventListener(type, (e) => native.push(`${type}:${(e.target as HTMLInputElement).checked}`));
+    const sw = screen.getByRole("switch", { name: "x" });
+    fireEvent.click(sw);
+    fireEvent.click(sw);
+    expect(native).toEqual(["input:true", "change:true", "input:false", "change:false"]);
+    expect(reactChange.mock.calls).toEqual([[true], [false]]);
+    // The form's onClick sees the checkbox's click, not the button's as well.
+    expect(reactClick).toHaveBeenCalledTimes(2);
+    expect(reactClick.mock.calls.every(([e]) => (e.target as HTMLElement).tagName === "INPUT")).toBe(true);
+  });
+
+  it("a parent's change of checked fires input and change, but no click reaches React ancestors", () => {
+    const reactClick = vi.fn();
+    const { rerender } = render(
+      <form aria-label="f" onClick={reactClick}>
+        <Switch variant={variant} name="n" checked={false} aria-label="x" />
+      </form>,
+    );
+    const form = screen.getByRole("form", { name: "f" }) as HTMLFormElement;
+    const native: string[] = [];
+    form.addEventListener("change", () => native.push("change"));
+    rerender(
+      <form aria-label="f" onClick={reactClick}>
+        <Switch variant={variant} name="n" checked aria-label="x" />
+      </form>,
+    );
+    expect(native).toEqual(["change"]);
+    expect(reactClick).not.toHaveBeenCalled();
+    expect(entries(form)).toEqual([["n", "on"]]);
+  });
+
+  it("an onClick that stops propagation keeps the checkbox's click from bubbling to the form too", () => {
+    const reactClick = vi.fn();
+    render(
+      <form aria-label="f" onClick={reactClick}>
+        <Switch variant={variant} name="n" aria-label="x" onClick={(e) => e.stopPropagation()} />
+      </form>,
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "x" }));
+    expect(screen.getByRole("switch", { name: "x" }).getAttribute("data-state")).toBe("checked");
+    expect(reactClick).not.toHaveBeenCalled();
+  });
+
+  it("rapid clicks in a form: state, checkbox, form data and events stay in step", () => {
+    const onCheckedChange = vi.fn();
+    render(
+      <form aria-label="f">
+        <Switch variant={variant} interactionMode="liquid" name="n" aria-label="x" onCheckedChange={onCheckedChange} />
+      </form>,
+    );
+    const form = screen.getByRole("form", { name: "f" }) as HTMLFormElement;
+    let changes = 0;
+    form.addEventListener("change", () => changes++);
+    const sw = screen.getByRole("switch", { name: "x" });
+    for (let i = 0; i < 11; i++) {
+      fireEvent.pointerDown(sw, { pointerId: 1, button: 0 });
+      fireEvent.pointerUp(sw, { pointerId: 1, button: 0 });
+      fireEvent.click(sw);
+    }
+    expect(sw.getAttribute("data-state")).toBe("checked");
+    expect(box(form)!.checked).toBe(true);
+    expect(entries(form)).toEqual([["n", "on"]]);
+    expect(changes).toBe(11);
+    expect(onCheckedChange.mock.calls.map(([v]) => v)).toEqual(Array.from({ length: 11 }, (_, i) => i % 2 === 0));
+  });
+
+  describe("sound timing", () => {
+    const original = (window as { AudioContext?: unknown }).AudioContext;
+    beforeEach(() => {
+      FakeAudioContext.instances = [];
+      FakeAudioContext.startSuspended = false;
+      (window as { AudioContext?: unknown }).AudioContext = FakeAudioContext;
+    });
+    afterEach(() => {
+      cleanup();
+      (window as { AudioContext?: unknown }).AudioContext = original;
+    });
+    const sounds = () => FakeAudioContext.instances.flatMap((c) => c.directions);
+
+    it("uncontrolled: onCheckedChange and then the sound, once each, by the time the click is handled", () => {
+      const log: string[] = [];
+      render(<Switch variant={variant} soundEnabled aria-label="s" onCheckedChange={(v) => log.push(`change:${v}:${sounds().length}`)} />);
+      const sw = screen.getByRole("switch", { name: "s" });
+      fireEvent.click(sw);
+      expect(log).toEqual(["change:true:0"]);
+      expect(sounds()).toEqual(["on"]);
+      fireEvent.click(sw);
+      expect(log).toEqual(["change:true:0", "change:false:1"]);
+      expect(sounds()).toEqual(["on", "off"]);
+    });
+
+    it("controlled in a form: the sound waits for the parent, and a reset sounds like any change", () => {
+      function Controlled() {
+        const [on, setOn] = React.useState(false);
+        return (
+          <form aria-label="f">
+            <Switch variant={variant} soundEnabled name="n" checked={on} onCheckedChange={setOn} aria-label="s" />
+          </form>
+        );
+      }
+      render(<Controlled />);
+      fireEvent.click(screen.getByRole("switch", { name: "s" }));
+      expect(sounds()).toEqual(["on"]);
+      fireEvent.reset(screen.getByRole("form", { name: "f" }));
+      expect(sounds()).toEqual(["on", "off"]);
     });
   });
 });
