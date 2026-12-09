@@ -38,7 +38,7 @@ keyboard- and screen-reader-accessible, and inside a form it adds a hidden check
 | Pressed, dragged, or toggled in `"liquid"` mode | The thumb grows into a clear **glass lens**. The track shows through it, and the lens stretches along its motion, then settles | The thumb keeps its shape; it takes a pressed shadow only if CSS sets one (`--switch-thumb-pressed-box-shadow`) |
 | Sizes, margins, offsets, travel, corner radii, stroke | ✓ | ✓, identical |
 | Track and thumb colors and gradients | ✓ | ✓, identical |
-| `interactionMode`, `liquidActivationDuration`, `dragThreshold`, `colorTransitionMode`, `releaseLiquidThumb`, `liquidThumbExit`, `liquidThumbEnter`, `bounce`, `smoothSpeed`, `liquidSpeed`, `soundEnabled`, `soundVolume`, `dragSoundEnabled`, `soundStyle` | ✓ | ✓, same timing and rules |
+| `interactionMode`, `liquidActivationDuration`, `dragThreshold`, `colorTransitionMode`, `releaseLiquidThumb`, `liquidThumbExit`, `liquidThumbEnter`, `bounce`, `bounceStrength`, `smoothSpeed`, `liquidSpeed`, `soundEnabled`, `soundVolume`, `dragSoundEnabled`, `soundStyle` | ✓ | ✓, same timing and rules |
 | Hold, drag, settle | ✓ | ✓, same rules |
 
 In short, **Classic is the Liquid switch without the Liquid Glass effect**. It never deforms, stretches, morphs or
@@ -215,6 +215,7 @@ over your stylesheets; only the switch's own `style` prop, merged after the prop
 | `liquidThumbExit` | `"shrink" \| "travel"` | `"shrink"` | both | How the thumb leaves its liquid state when a **press and hold** (no drag, at either end) is released and the switch toggles. `"shrink"`: the drag release's exit (as `releaseLiquidThumb="smooth"` after a drag past `dragThreshold`): it moves to the other end **while** it shrinks back. `"travel"`: it stays grown (and stretched) on the way, then shrinks once there (the `"liquid"` click's morph; the behavior before this prop). See [Release animation](#release-animation). |
 | `liquidThumbEnter` | `"expand" \| "travel"` | `"travel"` | both | How the thumb crosses after a **simple click** (or tap, or key press) in `interactionMode="liquid"`. A pointer press grows the thumb from the first touch either way; the move starts when the click toggles. `"travel"` (default): the liquid click as it has always been: grown on the way and a moment past its arrival (420ms at speed 1), then shrinks. `"expand"`: it grows to full size on the way and shrinks **as it arrives** (the move's 350ms, or 600ms with `bounce`, at speed 1); a key press grows and moves together from the start. Holds are `liquidThumbExit`'s, drags `releaseLiquidThumb`'s. See [Release animation](#release-animation). |
 | `bounce` | `boolean` | `false` | both | Whether the thumb **bounces** at the end of its liquid motion (a `"liquid"` click, a released hold, a `"smooth"` release). `false` (default): it eases out into the end (0.35s). `true`: it bounces back inward off the end (0.6s). Nothing else changes. See [Bounce](#bounce). |
+| `bounceStrength` | `number` (0…4) | `1` | both | How strong the **bounce** is: how far the thumb springs back inward off the end, as a factor of the default (a dip of 7% of its travel, then 2.5%). `2` twice as far, `0.5` half, `0` no spring-back. Never past the end; the timing never changes. Clamped to **0…4**; other values (`NaN`, …) mean `1`. Only with `bounce`. See [Bounce](#bounce). |
 | `smoothSpeed` | `number` (factor) | `1.5` | both | Speed of the `"smooth"` motion, a factor of its base duration (0.24s at `1`): `1.5` (default) 0.16s, `2` 0.12s, `0.5` 0.48s. The thumb's slide and the color change keep one shared duration and easing. Also the `"edge"` color fade at an end. Clamped to **0.5…2**; other values (`NaN`, …) mean the default. **[--liquid-smooth-speed]** See [Animation speed](#animation-speed). |
 | `liquidSpeed` | `number` (factor) | `1.5` | both | Speed of the **liquid motion**, a factor of its base durations (the ones at `1`), every part scaled together (thumb, color, lens morph, stretch, how long a click stays liquid), wherever it runs: `"liquid"` clicks, and in every mode a released hold and a `"smooth"` release. Clamped to **0.5…2**; other values mean the default. **[--liquid-speed]** See [Animation speed](#animation-speed). |
 | `soundEnabled` | `boolean` | `false` | both | Plays a short, soft sound each time an interaction **changes the state**: a click, tap or key press, a released hold, a drag released past `dragThreshold`. One sound per change, when it is committed; none while dragging or when the state stays. ON rises, OFF falls. Web Audio, no files, started on the first sound. `false`: no audio at all. See [Sound](#sound). |
@@ -844,9 +845,20 @@ the end fast and then **bounce** back inward off it, like liquid hitting a wall,
 The lens, its growth and stretch, the color, and the `"instant"`/`"smooth"` modes (which never bounce) are
 unchanged. Both variants.
 
+**Strength (`bounceStrength`).** The bounce is the `--liquid-bounce` curve: the rise to the end (by 18% of the move),
+then three dips back inward, each springing back to the end: 7% of the thumb's travel (at 27%), 2.5% (at 48%) and
+0.5% (at 70%). On the default 64×28 switch (about 24px of travel) that is about 1.7px, then 0.6px: subtle by design. `bounceStrength` scales the
+dips' depth: `2` doubles them, `0.5` halves them, `0` leaves only the fast arrival. It is clamped to 0…4 (at 4 the
+first dip is 28% of the travel), so the thumb always stays inside the track; the rise, the positions and the
+duration (0.6s ÷ `liquidSpeed`) never change. At `1` (or not given) the component sets nothing and the stylesheet's
+curve applies; any other strength writes the scaled curve to `--liquid-bounce` on the switch (a `--liquid-bounce` in
+the `style` prop still wins). Without `bounce` it has no effect.
+
 ```tsx
-<Switch interactionMode="liquid" />          {/* eases out, no bounce (default) */}
-<Switch interactionMode="liquid" bounce />   {/* bounces */}
+<Switch interactionMode="liquid" />                          {/* eases out, no bounce (default) */}
+<Switch interactionMode="liquid" bounce />                   {/* bounces */}
+<Switch interactionMode="liquid" bounce bounceStrength={2.5} /> {/* a livelier bounce */}
+<Switch interactionMode="liquid" bounce bounceStrength={0.5} /> {/* a gentler one */}
 ```
 
 ### Timing reference
@@ -865,6 +877,7 @@ Durations marked ÷ `liquidSpeed` / ÷ `smoothSpeed` are at speed 1; both speeds
 | Click morph | 200ms ÷ `liquidSpeed` | `--liquid-morph-dur` |
 | Activation (hold/drag) | 100ms | `liquidActivationDuration` / `--liquid-activation-dur` |
 | Move: liquid with `bounce` / smooth glide | 0.6s ÷ `liquidSpeed` / 0.24s ÷ `smoothSpeed` | `--liquid-move-dur` |
+| Bounce curve (dips 7%, 2.5%, 0.5% of travel at strength 1) | × `bounceStrength` (0…4) | `--liquid-bounce`, `BOUNCE_DIPS` |
 | Move: liquid without bounce (default) | 0.35s ÷ `liquidSpeed`, `cubic-bezier(0.25, 1, 0.5, 1)` | `--liquid-settle-dur`, `--liquid-settle-ease` |
 | Color fade on toggle | liquid: 0.15s ÷ `liquidSpeed`; `smooth`: with the move, 0.24s ÷ `smoothSpeed` | `--liquid-fade-dur`, `--liquid-smooth-dur` |
 | Stretch relaxing | 0.12s ÷ `liquidSpeed` | `--liquid-unstretch-dur` |

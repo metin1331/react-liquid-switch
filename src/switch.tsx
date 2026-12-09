@@ -255,6 +255,13 @@ export type SwitchBehavior = {
    */
   bounce?: boolean;
   /**
+   * How strong the bounce is, as a factor of the default: how far the thumb springs back inward off the end (always
+   * staying inside the track). 1 (default): the stylesheet's bounce, a dip of 7% of the thumb's travel, then 2.5%;
+   * 2 twice as far, 0.5 half, 0 no spring-back (it still arrives as fast). Clamped to 0…4 (other values, like NaN,
+   * mean the default). The timing never changes. Only with bounce; both variants.
+   */
+  bounceStrength?: number;
+  /**
    * Speed of the "smooth" motion, as a factor of its base duration (a 240ms slide at 1): 2 is twice as fast (120ms),
    * 0.5 half as fast (480ms). The thumb's slide and the track's color change always share one duration and easing,
    * so they stay one motion at any speed; the "edge" colorTransitionMode's fade at an end follows it too. Default 1.5
@@ -394,6 +401,29 @@ const MAX_SPEED = 2;
 /** A speed prop clamped to MIN_SPEED…MAX_SPEED; undefined (the stylesheet's default, DEFAULT_SPEED) when not a finite number. */
 const toSpeed = (v: number | undefined) =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(MAX_SPEED, Math.max(MIN_SPEED, v)) : undefined;
+/**
+ * The bounce curve (--liquid-bounce): the rise to the end (to 18%), then inward dips that spring back off it.
+ * Each dip is [position, depth at bounceStrength 1]; bounceStrength scales the depths. At 1 this is exactly the
+ * stylesheet's --liquid-bounce.
+ */
+const BOUNCE_RISE = "0, 0.38 4%, 0.68 8%, 0.88 12%, 0.98 16%, 1 18%";
+const BOUNCE_DIPS: readonly (readonly [dip: number, rest: number, depth: number])[] = [
+  [27, 38, 0.07],
+  [48, 60, 0.025],
+  [70, 80, 0.005],
+];
+const DEFAULT_BOUNCE_STRENGTH = 1;
+const MAX_BOUNCE_STRENGTH = 4;
+/** bounceStrength clamped to 0…MAX_BOUNCE_STRENGTH; undefined (the stylesheet's curve) when not given, not finite, or 1. */
+const toBounceStrength = (v: number | undefined) =>
+  typeof v === "number" && Number.isFinite(v) && v !== DEFAULT_BOUNCE_STRENGTH
+    ? Math.min(MAX_BOUNCE_STRENGTH, Math.max(0, v))
+    : undefined;
+/** The bounce curve at a strength (see BOUNCE_DIPS). */
+function bounceCurve(strength: number = DEFAULT_BOUNCE_STRENGTH): string {
+  const dips = BOUNCE_DIPS.map(([at, rest, depth]) => `${+(1 - depth * strength).toFixed(4)} ${at}%, 1 ${rest}%`);
+  return `linear(${BOUNCE_RISE}, ${dips.join(", ")}, 1)`;
+}
 /** Default thumb width ÷ height: slightly elongated, like a liquid glass capsule. */
 const DEFAULT_THUMB_RATIO = 1.5;
 /** While dragging, the lens stretches along the motion by up to this many pointer px per event (and squashes across it). */
@@ -502,6 +532,7 @@ export function Switch({
   liquidThumbExit = "shrink",
   liquidThumbEnter = "travel",
   bounce = false,
+  bounceStrength,
   smoothSpeed,
   liquidSpeed,
   soundEnabled = false,
@@ -656,6 +687,7 @@ export function Switch({
   };
   const smoothSpeedValue = toSpeed(smoothSpeed);
   const liquidSpeedValue = toSpeed(liquidSpeed);
+  const bounceStrengthValue = toBounceStrength(bounceStrength);
   /** The liquid motion's timers, scaled like its CSS durations (--liquid-speed). */
   const liquidMs = (ms: number) => ms / (liquidSpeedValue ?? DEFAULT_SPEED);
   /** A release keeps its own transitions past the slower of its color fade (smooth timing) and its liquid parts. */
@@ -780,6 +812,7 @@ export function Switch({
           "--liquid-stroke-width": stroke === true || !stroke ? undefined : toLength(stroke),
           "--liquid-smooth-speed": smoothSpeedValue,
           "--liquid-speed": liquidSpeedValue,
+          "--liquid-bounce": bounceStrengthValue === undefined ? undefined : bounceCurve(bounceStrengthValue),
           "--liquid-activation-dur":
             liquidActivationDuration !== undefined && Number.isFinite(liquidActivationDuration)
               ? `${Math.max(0, liquidActivationDuration)}ms`

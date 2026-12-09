@@ -2835,3 +2835,88 @@ describe.each(VARIANTS)("Native core (variant=%s)", (variant) => {
     });
   });
 });
+
+describe.each(VARIANTS)("bounceStrength (variant=%s)", (variant) => {
+  const css = readFileSync(join(__dirname, "styles.css"), "utf8");
+  const sheetCurve = /--liquid-bounce:\s*(linear\([^;]*\));/.exec(css)![1];
+  const curve = (sw: HTMLElement) => sw.style.getPropertyValue("--liquid-bounce");
+  /** The curve's output values, in order (its stops without their positions). */
+  const outputs = (c: string) => c.slice(7, -1).split(",").map((stop) => Number(stop.trim().split(" ")[0]));
+
+  it("leaves the stylesheet's curve alone by default, at 1, and for values that are not finite numbers", () => {
+    render(
+      <>
+        <Switch variant={variant} bounce aria-label="a" />
+        <Switch variant={variant} bounce bounceStrength={1} aria-label="b" />
+        <Switch variant={variant} bounce bounceStrength={Number.NaN} aria-label="c" />
+        <Switch variant={variant} bounce bounceStrength={Infinity} aria-label="d" />
+      </>,
+    );
+    for (const name of ["a", "b", "c", "d"]) expect(curve(screen.getByRole("switch", { name }))).toBe("");
+  });
+
+  it("scales the spring-back dips, keeps the rise, the timing and the end, and never passes the end", () => {
+    render(
+      <>
+        <Switch variant={variant} bounce bounceStrength={2} aria-label="strong" />
+        <Switch variant={variant} bounce bounceStrength={0.5} aria-label="weak" />
+        <Switch variant={variant} bounce bounceStrength={0} aria-label="none" />
+      </>,
+    );
+    const base = outputs(sheetCurve);
+    const strong = curve(screen.getByRole("switch", { name: "strong" }));
+    const weak = curve(screen.getByRole("switch", { name: "weak" }));
+    const none = curve(screen.getByRole("switch", { name: "none" }));
+    // Same stops at the same positions as the stylesheet's curve.
+    const positions = (c: string) => c.replace(/(^|, |\()-?[\d.]+( |,|\))/g, "$1$2");
+    for (const c of [strong, weak, none]) expect(positions(c)).toBe(positions(sheetCurve));
+    // Each dip's depth (1 - value) scales with the strength; the rise to the end is unchanged.
+    const depth = (c: string) => outputs(c).map((v) => +(1 - v).toFixed(4));
+    const baseDepth = depth(sheetCurve);
+    const dips = baseDepth.map((d, i) => (i > 5 && d > 0 ? i : -1)).filter((i) => i >= 0);
+    expect(dips).toHaveLength(3);
+    for (const i of dips) {
+      expect(depth(strong)[i]).toBeCloseTo(baseDepth[i] * 2, 4);
+      expect(depth(weak)[i]).toBeCloseTo(baseDepth[i] * 0.5, 4);
+      expect(depth(none)[i]).toBe(0);
+    }
+    for (const c of [strong, weak, none]) {
+      expect(outputs(c).slice(0, 6)).toEqual(base.slice(0, 6));
+      expect(outputs(c).at(-1)).toBe(1);
+      expect(Math.max(...outputs(c))).toBe(1); // never past the end
+    }
+  });
+
+  it("is clamped to 0…4, still inside the track at the strongest", () => {
+    render(
+      <>
+        <Switch variant={variant} bounce bounceStrength={100} aria-label="max" />
+        <Switch variant={variant} bounce bounceStrength={4} aria-label="four" />
+        <Switch variant={variant} bounce bounceStrength={-3} aria-label="min" />
+        <Switch variant={variant} bounce bounceStrength={0} aria-label="zero" />
+      </>,
+    );
+    const c = (name: string) => curve(screen.getByRole("switch", { name }));
+    expect(c("max")).toBe(c("four"));
+    expect(c("min")).toBe(c("zero"));
+    expect(Math.min(...outputs(c("four")).slice(6))).toBeGreaterThan(0.5);
+  });
+
+  it("changes neither data-liquid-bounce nor anything but the curve; a style prop's --liquid-bounce wins", () => {
+    render(
+      <>
+        <Switch variant={variant} bounce aria-label="plain" />
+        <Switch variant={variant} bounce bounceStrength={3} aria-label="strong" />
+        <Switch variant={variant} bounce bounceStrength={3} style={{ "--liquid-bounce": "ease" } as React.CSSProperties} aria-label="styled" />
+        <Switch variant={variant} bounceStrength={3} aria-label="off" />
+      </>,
+    );
+    const plain = screen.getByRole("switch", { name: "plain" });
+    const strong = screen.getByRole("switch", { name: "strong" });
+    const vars = (el: HTMLElement) => [...el.style].filter((n) => n !== "--liquid-bounce" && n !== "--liquid-goo");
+    expect(vars(strong)).toEqual(vars(plain));
+    expect(strong.getAttribute("data-liquid-bounce")).toBe("on");
+    expect(screen.getByRole("switch", { name: "off" }).getAttribute("data-liquid-bounce")).toBe("off");
+    expect(curve(screen.getByRole("switch", { name: "styled" }))).toBe("ease");
+  });
+});
