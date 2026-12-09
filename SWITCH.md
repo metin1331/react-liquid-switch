@@ -1097,6 +1097,10 @@ Switch (one function)
   on the toggle) the hole then trailed the thumb and showed as a second, smaller thumb, most visibly in `"smooth"`.
   Animating the thumb's `left` (and the lens's track copy's, which counter-moves) keeps everything that follows the
   thumb on the main thread, painted from the same frame. Keep it that way.
+- **The track's edge is its clip-path, never a painted box's edge**: the track and its fills always reach 1px past
+  the clip (`--liquid-bleed`, with or without a stroke). A painted box's edge is rounded to whole device pixels and a
+  clip-path's curve is not, so with the fills' edge on the clip a small switch at a fractional position on the page
+  showed a sharp corner where a straight edge met its curve, and an uneven gap above and below the thumb.
 - **Classic-specific**: `.mm-switch-knob` and its pressed shadow (`--switch-thumb-pressed-box-shadow`). `data-variant="classic"` turns off the track hole.
 
 The two variants stay identical because the Classic knob is laid out in **exactly** the box the Liquid lens has at

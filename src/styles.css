@@ -94,7 +94,11 @@
     --liquid-stroke-on: var(--switch-active-stroke-color, var(--liquid-stroke-off));
     --liquid-stroke-paint: color-mix(in oklab, var(--liquid-stroke-off), var(--liquid-stroke-on) calc(var(--liquid-color) * 100%));
     --liquid-sw: 0px; /* the stroke's width: 0 unless the stroke prop turns it on (data-liquid-stroke, below) */
-    --liquid-bleed: 0px; /* how far the track's box reaches past its clip: 1px with a stroke (below) */
+    /* How far the track's box (and its fills) reach past its clip: always 1px, so the clip-path alone draws the
+       track's edge. With the fills' box edge on the clip (0px), that edge was rounded to whole device pixels while
+       the clip's curves were not: at some positions on the page a straight edge stopped short of its curve (a sharp
+       corner where they met) and the gap under the thumb came out thinner or thicker than above it. */
+    --liquid-bleed: 1px;
     --liquid-off-paint: var(--switch-inactive-track-fill, var(--liquid-off-fill, var(--liquid-off-default)));
     --liquid-thumb-paint: var(--switch-thumb-fill, var(--liquid-thumb-fill, oklch(from var(--liquid-base) 99.5% 0.004 h)));
     --liquid-scale: 1.65;
@@ -252,7 +256,7 @@
      track's size (the paint box: the track's size grown by the bleed, which the Liquid lens's paint uses too, so a
      gradient still runs on across the lens's edge). The ring's inner edge is a painted one (the mask's content box,
      which follows the corners' inner curve), but it lies under the fills, which hide its rounding. */
-  .mm-liquid-switch[data-liquid-stroke] { --liquid-sw: var(--liquid-stroke-width, 2px); --liquid-bleed: 1px; }
+  .mm-liquid-switch[data-liquid-stroke] { --liquid-sw: var(--liquid-stroke-width, 2px); }
   .mm-liquid-switch[data-liquid-stroke] .mm-liquid-track::before,
   .mm-liquid-switch[data-liquid-stroke] .mm-liquid-track::after {
     clip-path: inset(var(--liquid-bleed) round var(--liquid-radius, 9999px));
