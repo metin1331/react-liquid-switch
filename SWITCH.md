@@ -59,28 +59,15 @@ turns to glass. Everything else, including how it moves, is the same.
 
 ### Install
 
-The package (`react-liquid-switch`, version 0.2.0) is not published to the npm registry yet (its `package.json` is
-`"private": true`). Install it from a local copy of the package folder, or use it as an npm workspace package:
-
 ```bash
-npm install ../path/to/react-liquid-switch
+npm install react-liquid-switch
 ```
 
-npm links a local folder by default; add `--install-links` to install a packed copy instead, so its dependencies
-resolve from your project. It has no dependencies of its own; `react` and `react-dom` (19 or later) are peer
-dependencies your app provides.
+It has no dependencies of its own; `react` and `react-dom` (19 or later) are peer dependencies your app provides.
 
-The package's `exports` point at its **TypeScript source** (`src/index.ts`) and its stylesheet
-(`react-liquid-switch/styles.css`), so your bundler compiles it with your app. Vite does this as is. A Next.js app
-lists it in `transpilePackages`:
-
-```ts
-// next.config.ts
-const nextConfig = { transpilePackages: ["react-liquid-switch"] };
-```
-
-`npm run build` in the package folder compiles it to `dist/` (JavaScript, type declarations and the stylesheet),
-which is what a published version would point its `exports` at.
+The package ships compiled JavaScript (ES modules) with type declarations, in `dist/`, so it needs no build
+configuration: Vite, Next.js (App and Pages Router) and other bundlers use it as is. Its files start with
+`"use client"`, so a Next.js Server Component can render it.
 
 ### Import
 
@@ -88,18 +75,20 @@ which is what a published version would point its `exports` at.
 import { Switch } from "react-liquid-switch";
 ```
 
-And the stylesheet, once for the whole app. With Tailwind CSS v4, import it in your CSS **after** Tailwind, so its
-`@layer components` takes its place in Tailwind's layer order (utility classes such as `w-20` then still win):
+And the stylesheet, once for the whole app, from JavaScript or CSS anywhere before your own styles (for example in
+your entry file or root layout):
+
+```tsx
+import "react-liquid-switch/styles.css";
+```
+
+No CSS framework is needed. **Optional, with Tailwind CSS v4:** import it in your CSS **after** Tailwind instead, so
+its `@layer components` takes its place in Tailwind's layer order and utility classes such as `w-20` on a switch win
+over its defaults:
 
 ```css
 @import "tailwindcss";
 @import "react-liquid-switch/styles.css";
-```
-
-Without Tailwind, import it from JavaScript or CSS anywhere before your own styles:
-
-```tsx
-import "react-liquid-switch/styles.css";
 ```
 
 ### Basic usage

@@ -10,8 +10,8 @@ import {
   startDragSound,
   toVolume,
   warmSound,
-} from "./sound";
-import { SwitchRoot, type SwitchRootProps, SwitchThumb } from "./switch-root";
+} from "./sound.js";
+import { SwitchRoot, type SwitchRootProps, SwitchThumb } from "./switch-root.js";
 
 type RootProps = SwitchRootProps;
 
