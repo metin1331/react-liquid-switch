@@ -1,6 +1,6 @@
 {
   "name": "react-liquid-switch",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "An accessible React switch with a Liquid Glass press effect (and a classic variant), with no dependencies besides React.",
   "keywords": [
     "react",

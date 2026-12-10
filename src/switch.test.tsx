@@ -399,6 +399,47 @@ describe.each(VARIANTS)("Switch (variant=%s)", (variant) => {
         up(sw, path[path.length - 1]);
       };
 
+      describe("a drag released without a click (touch: iOS Safari, Chrome on Android)", () => {
+        it("still toggles: the switch dispatches the click itself", async () => {
+          const onChange = vi.fn();
+          render(<Switch aria-label="s" onCheckedChange={onChange} />);
+          const sw = sized(screen.getByRole("switch"));
+          down(sw, 0);
+          move(sw, 30);
+          move(sw, 60);
+          fireEvent.pointerUp(sw, { pointerId: 1, button: 0, clientX: 60 }); // no click follows
+          await wait(10);
+          expect(onChange).toHaveBeenCalledTimes(1);
+          expect(sw.getAttribute("data-state")).toBe("checked");
+        });
+
+        it("toggles once when the browser's click does come (mouse)", async () => {
+          const onChange = vi.fn();
+          render(<Switch aria-label="s" onCheckedChange={onChange} />);
+          const sw = sized(screen.getByRole("switch"));
+          down(sw, 0);
+          move(sw, 30);
+          move(sw, 60);
+          up(sw, 60); // pointerup, then its click
+          await wait(10);
+          expect(onChange).toHaveBeenCalledTimes(1);
+          expect(sw.getAttribute("data-state")).toBe("checked");
+        });
+
+        it("a drag back to its start does not toggle", async () => {
+          const onChange = vi.fn();
+          render(<Switch aria-label="s" onCheckedChange={onChange} />);
+          const sw = sized(screen.getByRole("switch"));
+          down(sw, 0);
+          move(sw, 30);
+          move(sw, 0);
+          fireEvent.pointerUp(sw, { pointerId: 1, button: 0, clientX: 0 });
+          await wait(10);
+          expect(onChange).not.toHaveBeenCalled();
+          expect(sw.getAttribute("data-state")).toBe("unchecked");
+        });
+      });
+
       describe("dragThreshold (default 30% of the travel): how far a drag must go to toggle", () => {
         it.each([
           // [scenario, starts checked, path in % of travel from the left end, ends checked]

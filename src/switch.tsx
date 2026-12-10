@@ -931,6 +931,14 @@ export function Switch({
               ? "instant"
               : undefined;
         endPress(true, color);
+        // A mouse release fires its click right after this, in the same task. A touch release after a drag fires
+        // none (iOS Safari, Chrome on Android), and without that click the drag would never toggle. So if the
+        // click has not come by the next task, dispatch it ourselves (once: the click clears dragResult).
+        const el = e.currentTarget;
+        const pending = dragResult.current;
+        setTimeout(() => {
+          if (dragResult.current === pending && pending) el.click();
+        }, 0);
       }}
       onPointerCancel={(e) => {
         onPointerCancel?.(e);

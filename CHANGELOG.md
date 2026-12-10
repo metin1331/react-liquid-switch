@@ -10,6 +10,14 @@ the new version and date, and add a new, empty **Unreleased** section above it.
 
 No changes yet.
 
+## 0.2.1 (2026-12-10)
+
+### Fixed
+
+- On touch screens (iOS Safari, Chrome on Android), dragging the thumb to the other end now toggles the switch.
+  Before, the thumb went back to where it started, because the browser fires no click after a touch drag and the
+  switch waited for one.
+
 ## 0.2.0 (2026-12-09)
 
 The first version on npm.
