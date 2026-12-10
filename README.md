@@ -183,10 +183,12 @@ npm run typecheck
 npm run build      # compiles to dist/
 ```
 
-When you change a prop, default, behavior or CSS variable, update [SWITCH.md](./SWITCH.md) in the same change.
+When you change a prop, default, behavior or CSS variable, update [SWITCH.md](./SWITCH.md) in the same change, and add a
+line to [CHANGELOG.md](./CHANGELOG.md) under **Unreleased**.
 
 ## Links
 
 - Documentation: [react-liquid-switch.vercel.app](https://react-liquid-switch.vercel.app/)
 - Full reference: [SWITCH.md](./SWITCH.md)
+- Release notes: [CHANGELOG.md](./CHANGELOG.md) and [on the docs site](https://react-liquid-switch.vercel.app/changelog)
 - Author: [@metin1331](https://github.com/metin1331)

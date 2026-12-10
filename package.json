@@ -46,6 +46,7 @@
     "!src/**/*.test.*",
     "README.md",
     "SWITCH.md",
+    "CHANGELOG.md",
     "LICENSE"
   ],
   "scripts": {
